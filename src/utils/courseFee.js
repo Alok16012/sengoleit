@@ -61,8 +61,8 @@ export async function sessionDueSemester({ session_id, semYear, totalSems }) {
   } catch { /* exam_calendar table not created yet */ }
   if (Object.keys(calMap).length) return dueSemesterFromCalendar(calMap, total)
   const { data: ses } = await supabase
-    .from('academic_sessions').select('start_date').eq('id', session_id).maybeSingle()
-  return dueSemesterFromElapsed(ses?.start_date || null, total)
+    .from('academic_sessions').select('*').eq('id', session_id).maybeSingle()
+  return dueSemesterFromElapsed(ses?.session_start_date || ses?.start_date || null, total)
 }
 
 // The single source of truth for a student's course fee. Cumulative for Sem
@@ -177,8 +177,8 @@ export async function computeCumulativeCourseFee({ programme_id, session_id, sem
   let sessionStart = null
   if (!calendarActive && session_id) {
     const { data: ses } = await supabase
-      .from('academic_sessions').select('start_date').eq('id', session_id).maybeSingle()
-    sessionStart = ses?.start_date || null
+      .from('academic_sessions').select('*').eq('id', session_id).maybeSingle()
+    sessionStart = ses?.session_start_date || ses?.start_date || null
   }
 
   // The entry semester is the FLOOR — a lateral entry at Sem 3 owes three

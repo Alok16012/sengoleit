@@ -10,7 +10,7 @@ import { CalendarDays } from 'lucide-react'
 
 const emptyForm = {
   session_name: '', session_period: '', academic_year: '',
-  start_date: '', end_date: '', is_current: false, status: 'Active'
+  start_date: '', end_date: '', session_start_date: '', session_end_date: '', is_current: false, status: 'Active'
 }
 
 export default function SessionForm() {
@@ -31,16 +31,26 @@ export default function SessionForm() {
 
   async function handleSubmit(e) {
     e.preventDefault()
+    if (form.start_date && form.end_date && form.end_date < form.start_date) return alert("Admission End Date can't be before its Start Date.")
+    if (form.session_start_date && form.session_end_date && form.session_end_date < form.session_start_date) return alert("Session End Date can't be before its Start Date.")
     setLoading(true)
     const payload = { ...form }
     delete payload.id; delete payload.created_at; delete payload.updated_at
     if (!payload.start_date) delete payload.start_date
     if (!payload.end_date) delete payload.end_date
     Object.keys(payload).forEach(k => { if (payload[k] === '') delete payload[k] })
+    for (const k of ['session_start_date', 'session_end_date']) {
+      if (!form[k]) { if (isEdit && form[k] === '') payload[k] = null; else delete payload[k] }
+    }
     const { error: err } = isEdit
       ? await supabase.from('academic_sessions').update(payload).eq('id', id)
       : await supabase.from('academic_sessions').insert(payload)
-    if (err) { alert('Error: ' + err.message); setLoading(false); return }
+    if (err) {
+      alert(/session_(start|end)_date/.test(err.message || '')
+        ? 'Run add_session_ranges.sql in Supabase → SQL Editor first, then save again.'
+        : 'Error: ' + err.message)
+      setLoading(false); return
+    }
     navigate('/admin/sessions')
   }
 
@@ -55,9 +65,21 @@ export default function SessionForm() {
             <Input label="Session Period" placeholder="Jan–Jun 2025" value={form.session_period} onChange={set('session_period')} />
             <Input label="Academic Year" placeholder="2024-25" value={form.academic_year} onChange={set('academic_year')} />
           </div>
-          <div className="grid grid-cols-2 gap-4">
-            <DateInput label="Start Date" value={form.start_date} onChange={set('start_date')} />
-            <DateInput label="End Date" value={form.end_date} onChange={set('end_date')} />
+          <div>
+            <p className="text-xs font-bold text-gray-700 mb-0.5">Admission Range</p>
+            <p className="text-[11px] text-gray-400 mb-2">Students can be admitted with an admission date in this range.</p>
+            <div className="grid grid-cols-2 gap-4">
+              <DateInput label="Admission Start Date" value={form.start_date} onChange={set('start_date')} />
+              <DateInput label="Admission End Date" value={form.end_date} onChange={set('end_date')} min={form.start_date || undefined} />
+            </div>
+          </div>
+          <div>
+            <p className="text-xs font-bold text-gray-700 mb-0.5">Session Range</p>
+            <p className="text-[11px] text-gray-400 mb-2">When the course runs (e.g. July 2026 – June 2027). Semesters are counted from its start.</p>
+            <div className="grid grid-cols-2 gap-4">
+              <DateInput label="Session Start Date" value={form.session_start_date || ''} onChange={set('session_start_date')} />
+              <DateInput label="Session End Date" value={form.session_end_date || ''} onChange={set('session_end_date')} min={form.session_start_date || undefined} />
+            </div>
           </div>
           <div className="grid grid-cols-2 gap-4">
             <Select label="Status" value={form.status} onChange={set('status')}>

@@ -52,8 +52,8 @@ export default function Sessions() {
             { header: 'Session Name', value: s => s.session_name || '' },
             { header: 'Period', value: s => s.session_period || '' },
             { header: 'Academic Year', value: s => s.academic_year || '' },
-            { header: 'Start Date', value: s => (s.start_date ? formatDate(s.start_date) : '') },
-            { header: 'End Date', value: s => (s.end_date ? formatDate(s.end_date) : '') },
+            { header: 'Admission Range', value: s => [s.start_date, s.end_date].map(d => (d ? formatDate(d) : '')).filter(Boolean).join(' to ') },
+            { header: 'Session Range', value: s => [s.session_start_date, s.session_end_date].map(d => (d ? formatDate(d) : '')).filter(Boolean).join(' to ') },
             { header: 'Current', value: s => (s.is_current ? 'Yes' : '') },
             { header: 'Status', value: s => s.status || 'Active' },
           ]} />
@@ -69,8 +69,8 @@ export default function Sessions() {
               <Th>Session Name</Th>
               <Th>Period</Th>
               <Th>Academic Year</Th>
-              <Th>Start Date</Th>
-              <Th>End Date</Th>
+              <Th>Admission Range</Th>
+              <Th>Session Range</Th>
               <Th>Current</Th>
               <Th>Status</Th>
               <Th>Actions</Th>
@@ -87,8 +87,12 @@ export default function Sessions() {
                 </Td>
                 <Td className="text-gray-500">{s.session_period || '—'}</Td>
                 <Td className="text-gray-500">{s.academic_year || '—'}</Td>
-                <Td className="text-gray-500">{s.start_date || '—'}</Td>
-                <Td className="text-gray-500">{s.end_date || '—'}</Td>
+                <Td className="text-gray-500 text-xs whitespace-nowrap">
+                  {s.start_date || s.end_date ? <>{s.start_date ? formatDate(s.start_date) : '—'} <span className="text-gray-300">to</span> {s.end_date ? formatDate(s.end_date) : '—'}</> : '—'}
+                </Td>
+                <Td className="text-gray-500 text-xs whitespace-nowrap">
+                  {s.session_start_date || s.session_end_date ? <>{s.session_start_date ? formatDate(s.session_start_date) : '—'} <span className="text-gray-300">to</span> {s.session_end_date ? formatDate(s.session_end_date) : '—'}</> : '—'}
+                </Td>
                 <Td>
                   {s.is_current ? (
                     <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#933d18]">
