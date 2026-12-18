@@ -42,6 +42,29 @@ export function dueSemesterFromElapsed(sessionStart, totalSems) {
   return Math.min(Math.max(Math.floor((months - 0.5) / 6) + 1, 1), totalSems)
 }
 
+// How far a session's own timetable has reached, ignoring the student's
+// recorded term: the Examination Calendar when it has dates, else the time the
+// session has been running. Used to stop an admit card (and its fee) for a
+// semester whose turn has not come — a July-2026 batch sits Sem 1 in December
+// and may not be given Sem 2 before Sem 1's exams are over.
+export async function sessionDueSemester({ session_id, semYear, totalSems }) {
+  const total = Number(totalSems) || 1
+  if (!session_id) return total
+  const offset = semYear === 'Year' ? 100 : 0
+  const calMap = {}
+  try {
+    const { data: cal, error } = await supabase
+      .from('exam_calendar').select('semester, end_date').eq('session_id', session_id)
+    if (!error) (cal || []).forEach(r => {
+      if (r.end_date && r.semester > offset && r.semester <= offset + 12) calMap[r.semester - offset] = r.end_date
+    })
+  } catch { /* exam_calendar table not created yet */ }
+  if (Object.keys(calMap).length) return dueSemesterFromCalendar(calMap, total)
+  const { data: ses } = await supabase
+    .from('academic_sessions').select('start_date').eq('id', session_id).maybeSingle()
+  return dueSemesterFromElapsed(ses?.start_date || null, total)
+}
+
 // The single source of truth for a student's course fee. Cumulative for Sem
 // 1..due (the exam calendar decides `due`; falls back to the admission semester
 // when no calendar is set). Fee item categories:

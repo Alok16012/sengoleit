@@ -36,6 +36,7 @@ export default function PaymentSummary() {
   const [myCenterId, setMyCenterId] = useState(null)
   // Deductions keyed by student id ({} = none, null = migration not run).
   const [ledger, setLedger] = useState({})
+  const [held, setHeld] = useState([])
 
   useEffect(() => {
     if (!user) return
@@ -76,6 +77,15 @@ export default function PaymentSummary() {
       .eq('status', 'Approved')
       .order('created_at', { ascending: false })
     setData(students || [])
+    // Money taken from the wallet for students not approved yet (held at
+    // forwarding) — part of the Wallet Summary's Used Balance, so it is shown
+    // here too or the two pages never agree.
+    let hq = supabase.from('students')
+      .select('id, student_name, admission_number, enrollment_no, fee_held, status, forwarded_at, created_at, programs(program_name), centers(id, center_name, center_code)')
+      .gt('fee_held', 0).neq('status', 'Approved')
+    if (centerIds) hq = hq.in('center_id', centerIds)
+    const { data: heldRows } = await hq
+    setHeld(heldRows || [])
     // null = add_student_fee_ledger.sql not run — the page then falls back to
     // the old one-total-per-student view instead of an empty statement.
     setLedger(await fetchFeeLedger((students || []).map(s => s.id)))
@@ -87,6 +97,7 @@ export default function PaymentSummary() {
   )
 
   const totalCollected = data.reduce((sum, s) => sum + Number(s.fee_collected || 0), 0)
+  const totalHeld = held.reduce((sum, s) => sum + Number(s.fee_held || 0), 0)
   const fmt = n => `₹${Number(n || 0).toLocaleString('en-IN')}`
 
   // One line per deduction, newest first — admission, each re-registration and
@@ -112,8 +123,12 @@ export default function PaymentSummary() {
           ? 'Every fee deduction from your wallet, itemised'
           : 'Fee deducted from your wallet for each enrolled student'} />
 
-      <div className="grid grid-cols-2 lg:grid-cols-3 gap-4 mt-4 mb-6">
+      <div className={`grid grid-cols-2 ${totalHeld > 0 ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-4 mt-4 mb-6`}>
         <StatCard label="Total Fee Deducted" value={fmt(totalCollected)} sub={`${data.length} enrolled student${data.length === 1 ? '' : 's'}`} color="green" icon={IndianRupee} />
+        {totalHeld > 0 && (
+          <StatCard label="Held — Awaiting Approval" value={fmt(totalHeld)}
+            sub={`${held.length} student${held.length === 1 ? '' : 's'} forwarded, not approved yet`} color="amber" icon={IndianRupee} />
+        )}
         {role !== 'admin' && (
           <>
             <StatCard label="Enrolled Students" value={data.length} sub="fee collected" color="blue" icon={Users} />
@@ -124,6 +139,25 @@ export default function PaymentSummary() {
           <StatCard label="Centres" value={`${new Set(data.map(s => s.centers?.id).filter(Boolean)).size}`} sub={`${data.length} total students`} color="blue" icon={Users} />
         )}
       </div>
+
+      {held.length > 0 && (
+        <div className="mb-6 rounded-2xl border border-amber-100 bg-amber-50/50 p-4">
+          <p className="text-xs font-bold text-amber-800 mb-2">
+            Held from the wallet for students not approved yet — {fmt(totalHeld)}. It counts in the Wallet Summary's Used Balance;
+            it moves into Fee Deducted when the student is approved, and comes back to the wallet if the student is rejected.
+          </p>
+          <div className="divide-y divide-amber-100">
+            {held.map(s => (
+              <div key={s.id} className="flex items-center justify-between gap-3 py-1.5 text-xs">
+                <span className="text-gray-800 font-semibold">{s.student_name}
+                  <span className="font-normal text-gray-400"> · {s.programs?.program_name || '—'}{role === 'admin' && s.centers?.center_name ? ` · ${s.centers.center_name}` : ''} · {s.status || 'Pending'}</span>
+                </span>
+                <span className="font-bold text-amber-700 whitespace-nowrap">{fmt(s.fee_held)}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="mb-4 relative max-w-sm">
         <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />

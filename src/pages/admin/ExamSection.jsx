@@ -13,7 +13,7 @@ import { resolveStudentDocUrls } from '../../utils/resolveStudentDocs'
 import { fetchAdmitCardSubjects, fetchSemesterSubjectRows, formatSubjectRow } from '../../utils/fetchSyllabus'
 import { fetchExamDates, fetchExamEndDates, examEndDateFor, dateReached } from '../../utils/examSettings'
 import { fetchResultsForMany } from '../../utils/semesterResults'
-import { computeSemesterFeeStatus } from '../../utils/courseFee'
+import { computeSemesterFeeStatus, sessionDueSemester } from '../../utils/courseFee'
 import { admitCardsFor, admitCardsForMany, pickCardRows, saveAdmitCard, updateAdmitCardSubjects, setAdmitCardVisible, deleteAdmitCard } from '../../utils/semesterAdmitCards'
 import { termForSemester, currentSemOf } from '../../utils/reRegistration'
 import { paperKeyOf } from '../../utils/fetchSyllabus'
@@ -475,9 +475,16 @@ export default function ExamSection() {
       }),
       admitCardsFor(student.id),
     ])
+    // The session's timetable caps how far cards may go: Sem 2 only once Sem 1's
+    // exams are over (Examination Calendar, else the session's running time).
+    // A lateral-entry programme starts at Sem 3; Ph.D follows its own process.
+    const lateral = /lateral/i.test(`${student.programs?.program_name || ''} ${progTypes.find(t => t.id === student.programs?.programme_type_id)?.programme_type_name || ''}`)
+    const dueUpTo = isPhdStudent(student) ? null : Math.max(
+      await sessionDueSemester({ session_id: student.session_id, semYear: student.programs?.semester_year, totalSems: student.programs?.duration }),
+      lateral ? 3 : 1)
     // issued === null means add_semester_admit_cards.sql hasn't been run — the
     // picker then behaves exactly as it did before.
-    setAdmitModal({ student, loading: false, ...status, issued: issued || {}, issuedMissing: issued === null })
+    setAdmitModal({ student, loading: false, ...status, dueUpTo, issued: issued || {}, issuedMissing: issued === null })
   }
 
   // Take the part of a semester's fee that is still outstanding out of the
@@ -1360,7 +1367,7 @@ export default function ExamSection() {
                   )}
                   <p className="text-[11px] text-gray-400 mb-3">Fee collected: <span className="font-bold text-gray-700">₹{Number(admitModal.collected).toLocaleString('en-IN')}</span>. A semester's card needs its Re-Registration done and its fee collected in full.</p>
                   <div className="space-y-2">
-                    {admitModal.sems.map(({ sem, dueFee, cleared }) => {
+                    {admitModal.sems.map(({ sem, dueFee, grossFee, cleared }) => {
                       const card = admitModal.issued?.[sem]
                       const visible = !!card?.released_at
                       const shortfall = Math.max(Number(dueFee) - Number(admitModal.collected), 0)
@@ -1372,6 +1379,7 @@ export default function ExamSection() {
                       const curTermN = parseInt(String(admitModal.student.semester_year || ''), 10) || 1
                       const registeredUpTo = /year/i.test(String(admitModal.student.semester_year || admitModal.student.programs?.semester_year || '')) ? curTermN * 2 : curTermN
                       const needsReReg = sem > registeredUpTo && !card
+                      const notYet = admitModal.dueUpTo != null && sem > admitModal.dueUpTo && !card
                       return (
                       <div key={sem} className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-2.5 ${cleared ? 'border-gray-200' : 'border-gray-100 bg-gray-50'}`}>
                         <div className="min-w-0">
@@ -1391,6 +1399,9 @@ export default function ExamSection() {
                             // already paid ₹X" without opening Fee Management.
                             <p className="text-[11px] text-gray-400">
                               Fee upto: ₹{Number(dueFee).toLocaleString('en-IN')}
+                              {admitModal.sharingPct > 0 && grossFee != null && (
+                                <span className="text-gray-400"> (course fee ₹{Number(grossFee).toLocaleString('en-IN')} − {admitModal.sharingPct}% centre share)</span>
+                              )}
                               {shortfall > 0 && <> · <span className="font-semibold text-amber-700">₹{shortfall.toLocaleString('en-IN')} still due</span></>}
                             </p>
                           )}
@@ -1427,6 +1438,13 @@ export default function ExamSection() {
                             </Button>
                             </>)}
                           </div>
+                        ) : notYet ? (
+                          // Its exams have not come yet — no card and no fee
+                          // collection before the previous semester is over.
+                          <span className="flex items-center gap-1 text-[11px] font-semibold text-gray-400 shrink-0"
+                            title="This semester opens after the previous semester's exams end (Examination Calendar), or after six months of the session when no calendar is set.">
+                            <Lock size={12} /> Not due yet
+                          </span>
                         ) : needsReReg ? (
                           // Not registered this far yet — the centre must raise
                           // the Re-Registration and the university approve it
