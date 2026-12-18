@@ -73,7 +73,14 @@ export function formatDateLong(value, fallback = '—') {
 // (see newTxnId in sengolewebsite). So the moment a code was paid online can be
 // recovered from its payment_txn_id without storing a separate timestamp.
 export function paymentDateFromTxn(txnId) {
-  if (!txnId || typeof txnId !== 'string' || txnId.length < 13) return null
+  if (!txnId || typeof txnId !== 'string') return null
+  // Paid by the university's UPI QR on the website: the partner states the date
+  //   UPI-QR UTR:<utr> · <name> · <mobile> · <yyyy-mm-dd>
+  if (txnId.startsWith('UPI-QR')) {
+    const m = txnId.match(/(\d{4}-\d{2}-\d{2})\s*$/)
+    return m ? new Date(`${m[1]}T12:00:00`) : null
+  }
+  if (txnId.length < 13) return null
   const ms = parseInt(txnId.slice(8, -4), 36)
   // Sanity-bound to a plausible epoch-ms range so a non-standard id can't
   // produce a garbage date.
