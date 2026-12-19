@@ -2260,7 +2260,15 @@ export default function AccountDepartment() {
                       <span className="font-bold text-gray-900">₹{Number(r.face_value || 0).toLocaleString()}</span>
                     </Td>
                     <Td className="font-mono text-xs text-gray-700">{r.coupon_code || r.id?.slice(0, 8).toUpperCase() || '—'}</Td>
-                    <Td className="font-mono text-sm text-gray-700">{r.payment_txn_id || '—'}</Td>
+                    <Td className="font-mono text-sm text-gray-700">
+                      {r.payment_txn_id || '—'}
+                      {/* The slip a partner uploaded with a UPI QR payment on
+                          the website (add_approval_payment_slip.sql). */}
+                      {r.payment_slip_url && (
+                        <a href={r.payment_slip_url} target="_blank" rel="noreferrer"
+                          className="block font-sans text-xs font-semibold text-[#933d18] underline mt-0.5">View payment slip</a>
+                      )}
+                    </Td>
                     <Td className="text-gray-400 text-xs">{showAcPaymentDate ? approvalPaymentDate(r) : formatDate(r.created_at)}</Td>
                     <Td>
                       {st === 'approved' ? (
@@ -3453,6 +3461,13 @@ export default function AccountDepartment() {
               />
               <p className="text-[11px] text-gray-400 mt-1">Enter the PayU reference number — after verifying, it will appear in the Transaction ID column.</p>
             </div>
+
+            {verifyAcModal.payment_slip_url && (
+              <a href={verifyAcModal.payment_slip_url} target="_blank" rel="noreferrer"
+                className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#933d18] underline">
+                <ExternalLink size={14} /> View the payment slip the partner uploaded
+              </a>
+            )}
 
             <div className="bg-amber-50 border border-amber-100 rounded-xl p-3 text-xs text-amber-700">
               On <strong>Verify</strong>, this approval code will be activated and moved to Approved.
