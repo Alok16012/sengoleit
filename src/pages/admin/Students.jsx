@@ -273,8 +273,9 @@ export default function Students() {
   const [resultStudent, setResultStudent] = useState(null)
   const [deleteTarget, setDeleteTarget] = useState(null)
   // Whether the fee collected for the student goes back to the centre wallet
-  // on delete (the held fee always does). See add_student_delete_refund.sql.
-  const [refundOnDelete, setRefundOnDelete] = useState(true)
+  // on delete (the held fee always does). Off until the admin ticks it.
+  // See add_student_delete_refund.sql.
+  const [refundOnDelete, setRefundOnDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [showHidden, setShowHidden] = useState(false)
   // Whether students.is_active exists (add_student_active.sql); until it does
@@ -1171,7 +1172,7 @@ export default function Students() {
                     </Button>
                     )}
                     {may('students.delete') && (
-                    <Button size="sm" variant="ghost" onClick={() => { setRefundOnDelete(true); setDeleteTarget(s) }} title="Delete Student">
+                    <Button size="sm" variant="ghost" onClick={() => { setRefundOnDelete(false); setDeleteTarget(s) }} title="Delete Student">
                       <Trash2 size={14} className="text-red-500" />
                     </Button>
                     )}
