@@ -552,12 +552,22 @@ export default function StudentForm({ viewOnly = false }) {
   const isAdmin = role === 'admin'
   const isEdit = Boolean(id)
   const [form, setForm] = useState(emptyForm)
+  // Edit: the centre the student was saved under, and which of its old
+  // centre's coupons to take off when the admin moves it elsewhere.
+  const [savedCenterId, setSavedCenterId] = useState(null)
+  const [dropCoupons, setDropCoupons] = useState({ admission: true, course: true })
   // A center/super-center may edit their own student only while it is still
   // actionable on their side: freshly Pending, or sent back for correction
   // (Hold but not yet document-verified). Once it's forwarded to Account
   // (doc-verified), approved or rejected, the form is view-only for them.
   const ownerCanEdit = form.status === 'Pending' || (form.status === 'Hold' && !form.doc_verified_at)
   const isReadOnly = isEdit && (viewOnly || (!isAdmin && !ownerCanEdit))
+  // Edit by the admin that moves the student to another centre while it still
+  // carries the old centre's coupon(s). Not offered after approval — the fee
+  // collected then was priced with the coupon.
+  const movingWithCoupons = isEdit && isAdmin && !!savedCenterId && !!form.center_id
+    && form.center_id !== savedCenterId && form.status !== 'Approved'
+    && !!(form.coupon_code || form.course_coupon_code)
   // When a center resubmits a student sent back for correction (Hold + not yet
   // doc-verified), only the fields the Document Dept flagged may be edited — every
   // other field stays locked. The flagged list is stored on students.correction_fields.
@@ -718,6 +728,7 @@ export default function StudentForm({ viewOnly = false }) {
           // to short-lived signed URLs — otherwise the View links / previews break.
           const resolved = await resolveStudentDocUrls(data)
           setForm(prev => ({ ...prev, ...resolved }))
+          setSavedCenterId(data.center_id || null)
         })
     }
   }, [id])
@@ -1445,6 +1456,22 @@ export default function StudentForm({ viewOnly = false }) {
       ;({ data: saved, error } = await saveStudent(clean))
     }
 
+    // Moved to another centre: take the old centre's coupons off if the admin
+    // left them ticked. The coupons go back to Unused for their own centre.
+    if (!error && movingWithCoupons) {
+      const { error: cErr } = await supabase.rpc('admin_remove_student_coupons', {
+        p_student: id,
+        p_admission: !!(form.coupon_code && dropCoupons.admission),
+        p_course: !!(form.course_coupon_code && dropCoupons.course),
+      })
+      if (cErr) {
+        alert('The student was moved, but the coupon could not be removed:\n\n' +
+          (/admin_remove_student_coupons|PGRST202|schema cache/i.test(cErr.message || '')
+            ? 'Please run add_remove_student_coupons.sql in Supabase, then open the student and save again.'
+            : cErr.message))
+      }
+    }
+
     if (!error) {
       // NOTE: The wallet is NOT charged on submission any more. The center
       // only needs 50% of the course fee available (checked above) to submit.
@@ -1716,6 +1743,23 @@ export default function StudentForm({ viewOnly = false }) {
                     {centers.map(c => <option key={c.id} value={c.id}>{c.center_name}{c.center_code ? ` (${c.center_code})` : ''}</option>)}
                   </Select>
                   <Input label="Center Name (manual)" placeholder="Auto-filled or type" value={form.center_name} onChange={set('center_name')} readOnly={isReadOnly} />
+                  {movingWithCoupons && (
+                    <div className="sm:col-span-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 space-y-1.5">
+                      <p className="font-bold">This student is moving to another centre. Its coupons belong to the old centre:</p>
+                      {form.coupon_code && (
+                        <label className="flex items-center gap-2 cursor-pointer">
+                          <input type="checkbox" checked={dropCoupons.admission} onChange={e => setDropCoupons(d => ({ ...d, admission: e.target.checked }))} />
+                          <span>Remove Admission Coupon <b className="font-mono">{form.coupon_code}</b> (₹{Number(form.coupon_discount || 0).toLocaleString('en-IN')}) — it becomes Unused for the old centre</span>
+                        </label>
+                      )}
+                      {form.course_coupon_code && (
+                        <label className="flex items-center gap-2 cursor-pointer">
+                          <input type="checkbox" checked={dropCoupons.course} onChange={e => setDropCoupons(d => ({ ...d, course: e.target.checked }))} />
+                          <span>Remove Course Coupon <b className="font-mono">{form.course_coupon_code}</b> (₹{Number(form.course_coupon_discount || 0).toLocaleString('en-IN')}) — it becomes Unused for the old centre</span>
+                        </label>
+                      )}
+                    </div>
+                  )}
                 </>
               ) : (
                 <Input label="Center Name" value={form.center_name || ''} readOnly className="bg-gray-50 text-gray-500 cursor-not-allowed" />
