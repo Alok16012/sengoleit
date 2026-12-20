@@ -1,5 +1,5 @@
 import { supabase } from '../lib/supabase'
-import { computeSemesterFeeStatus } from './courseFee'
+import { computeSemesterFeeStatus, holdAmount } from './courseFee'
 import { nextTerm } from './reRegistration'
 
 // Admin applies an unused Admission / Course Coupon to a student whose centre
@@ -8,15 +8,15 @@ import { nextTerm } from './reRegistration'
 // The preview works out, from the fee structure, what the coupon changes:
 //   * dues go down by the coupon's value (every fee screen reads the discount
 //     off the student row), and
-//   * whatever the centre has ALREADY paid beyond the whole course's new fee
-//     is excess and is returned to the centre wallet (`refund`).
+//   * whatever the centre was charged extra because the coupon was missing goes
+//     back to the centre wallet automatically (`refund`, see below).
 
-const STUDENT_COLS = 'id, student_name, enrollment_no, status, center_id, programme_id, session_id, semester_year, fee_collected, coupon_discount, coupon_code, course_coupon_discount, course_coupon_code, fee_sharing_pct, programs(program_name, duration, semester_year), centers(center_name, center_code)'
+const STUDENT_COLS = 'id, student_name, enrollment_no, status, entry_type, center_id, programme_id, session_id, semester_year, fee_collected, coupon_discount, coupon_code, course_coupon_discount, course_coupon_code, fee_sharing_pct, programs(program_name, duration, semester_year), centers(center_name, center_code)'
 
 const isCourse = c => c?.coupon_type === 'course'
 
-async function dues(st, extra) {
-  const { sems } = await computeSemesterFeeStatus({
+async function feeStatus(st, extra) {
+  return computeSemesterFeeStatus({
     programme_id: st.programme_id,
     session_id: st.session_id,
     duration: Number(st.programs?.duration) || 1,
@@ -26,6 +26,10 @@ async function dues(st, extra) {
     center_id: st.center_id,
     sharing_pct: st.fee_sharing_pct,
   })
+}
+
+async function dues(st, extra) {
+  const { sems } = await feeStatus(st, extra)
   return n => (n <= 0 ? 0 : (sems.find(s => s.sem === n)?.dueFee ?? sems[sems.length - 1]?.dueFee ?? 0))
 }
 
@@ -60,7 +64,24 @@ export async function previewLateCoupon(coupon, enrollment) {
   // The coupon first comes off what is still to be paid. Only what the centre
   // has paid beyond the WHOLE course's new fee is excess, and goes back.
   const over = due => Math.max(collected - due, 0)
-  const refund = Math.min(amount, Math.max(over(after(lastSem)) - over(before(lastSem)), 0))
+  const beyondCourse = Math.max(over(after(lastSem)) - over(before(lastSem)), 0)
+
+  // What was charged EXTRA because the coupon was missing — it goes back now.
+  //   * Admission held half the entry semester's fee, less the coupons. With
+  //     this coupon the hold would have been smaller by the difference.
+  //   * Once any semester's fee has been collected in full (the Exam Section's
+  //     balance), the coupon's whole value was charged: every semester's due
+  //     is lower by exactly the coupon.
+  // Re-registration holds are a step between semesters and do not change.
+  const { sems } = await feeStatus(st, {})
+  const entrySem = /lateral/i.test(st.entry_type || '') ? Math.min(3, lastSem) : 1
+  const entryFee = sems.find(x => x.sem === entrySem)?.cumFee ?? 0
+  const cd = Number(st.coupon_discount || 0), ccd = Number(st.course_coupon_discount || 0)
+  const holdBefore = holdAmount(entryFee, cd, ccd)
+  const holdAfter = course ? holdAmount(entryFee, cd, ccd + amount) : holdAmount(entryFee, cd + amount, ccd)
+  const semSettled = collected > 0 && collected + 1 >= before(entrySem)
+  const extraCharged = semSettled ? amount : Math.max(holdBefore - holdAfter, 0)
+  const refund = Math.min(amount, collected, Math.max(extraCharged, beyondCourse))
   const left = collected - refund
 
   return {

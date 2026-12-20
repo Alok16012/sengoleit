@@ -272,6 +272,9 @@ export default function Students() {
   }, [location.search])
   const [resultStudent, setResultStudent] = useState(null)
   const [deleteTarget, setDeleteTarget] = useState(null)
+  // Whether the fee collected for the student goes back to the centre wallet
+  // on delete (the held fee always does). See add_student_delete_refund.sql.
+  const [refundOnDelete, setRefundOnDelete] = useState(true)
   const [deleting, setDeleting] = useState(false)
   const [showHidden, setShowHidden] = useState(false)
   // Whether students.is_active exists (add_student_active.sql); until it does
@@ -351,13 +354,24 @@ export default function Students() {
   async function handleDelete() {
     if (!deleteTarget) return
     setDeleting(true)
-    // Free up any coupon reserved by this application so it can be reused.
-    await supabase.from('coupons')
-      .update({ is_used: false, used_at: null, application_id: null })
-      .eq('application_id', deleteTarget.id)
-    const { error } = await supabase.from('students').delete().eq('id', deleteTarget.id)
+    // One transaction in the database: the money the centre's wallet paid for
+    // this student goes back, a reserved coupon is released, a record is kept
+    // in deleted_students, and the student is removed. A plain delete used to
+    // leave that money out of the wallet with nothing left to show where it
+    // went.
+    const { data: res, error } = await supabase.rpc('admin_delete_student', {
+      p_student: deleteTarget.id,
+      p_refund_collected: refundOnDelete,
+    })
     setDeleting(false)
-    if (error) { alert('Delete failed: ' + error.message); return }
+    if (error) {
+      alert(/admin_delete_student|PGRST202|schema cache/i.test(error.message || '')
+        ? 'Deleting a student needs a database update — nothing was deleted.\n\nPlease run add_student_delete_refund.sql in Supabase.'
+        : 'Delete failed: ' + error.message)
+      return
+    }
+    const back = Number(res?.refunded || 0)
+    if (back > 0) alert(`Deleted. ₹${back.toLocaleString('en-IN')} went back to ${deleteTarget.centers?.center_name || 'the centre'}'s wallet.`)
     setData(prev => prev.filter(s => s.id !== deleteTarget.id))
     setDeleteTarget(null)
   }
@@ -452,11 +466,11 @@ export default function Students() {
 
   async function fetchData() {
     setLoading(true)
-    const FULL = 'id, student_name, fathers_name, photo_url, tc_url, migration_url, signature_url, aadhar_url, aadhar_back_url, declaration_url, tenth_marksheet_url, twelfth_marksheet_url, enrollment_no, registration_no, admission_number, mobile_no, gender, date_of_birth, status, date_of_submission, date_of_admission, created_at, entry_type, semester_year, fee_collected, coupon_discount, course_coupon_discount, fee_sharing_pct, is_hidden, center_id, programme_id, session_id, exam_forwarded_at, admit_card_released_at, exam_result_status, exam_result_obtained_marks, exam_result_total_marks, exam_result_marksheet_url, exam_result_declared_at, exam_result_remarks, programs(program_name, duration, semester_year), academic_sessions(session_name), centers(center_name, center_code, super_center_id)'
+    const FULL = 'id, student_name, fathers_name, photo_url, tc_url, migration_url, signature_url, aadhar_url, aadhar_back_url, declaration_url, tenth_marksheet_url, twelfth_marksheet_url, enrollment_no, registration_no, admission_number, mobile_no, gender, date_of_birth, status, date_of_submission, date_of_admission, created_at, entry_type, semester_year, fee_collected, fee_held, coupon_discount, course_coupon_discount, fee_sharing_pct, is_hidden, center_id, programme_id, session_id, exam_forwarded_at, admit_card_released_at, exam_result_status, exam_result_obtained_marks, exam_result_total_marks, exam_result_marksheet_url, exam_result_declared_at, exam_result_remarks, programs(program_name, duration, semester_year), academic_sessions(session_name), centers(center_name, center_code, super_center_id)'
     // Fallback for DBs where the exam-result / admit-card columns are not yet
     // created (run_all_migrations.sql not applied) — students still list; only
     // the admit-card / result actions stay inactive.
-    const MIN = 'id, student_name, fathers_name, photo_url, tc_url, migration_url, signature_url, aadhar_url, aadhar_back_url, declaration_url, tenth_marksheet_url, twelfth_marksheet_url, enrollment_no, registration_no, admission_number, mobile_no, gender, date_of_birth, status, date_of_submission, date_of_admission, created_at, entry_type, semester_year, fee_collected, coupon_discount, course_coupon_discount, fee_sharing_pct, is_hidden, center_id, programme_id, session_id, exam_forwarded_at, programs(program_name, duration, semester_year), academic_sessions(session_name), centers(center_name, center_code, super_center_id)'
+    const MIN = 'id, student_name, fathers_name, photo_url, tc_url, migration_url, signature_url, aadhar_url, aadhar_back_url, declaration_url, tenth_marksheet_url, twelfth_marksheet_url, enrollment_no, registration_no, admission_number, mobile_no, gender, date_of_birth, status, date_of_submission, date_of_admission, created_at, entry_type, semester_year, fee_collected, fee_held, coupon_discount, course_coupon_discount, fee_sharing_pct, is_hidden, center_id, programme_id, session_id, exam_forwarded_at, programs(program_name, duration, semester_year), academic_sessions(session_name), centers(center_name, center_code, super_center_id)'
 
     // Last resort: no embedded joins at all. Programme / session / centre are
     // looked up separately and attached, so a join PostgREST refuses (an
@@ -1157,7 +1171,7 @@ export default function Students() {
                     </Button>
                     )}
                     {may('students.delete') && (
-                    <Button size="sm" variant="ghost" onClick={() => setDeleteTarget(s)} title="Delete Student">
+                    <Button size="sm" variant="ghost" onClick={() => { setRefundOnDelete(true); setDeleteTarget(s) }} title="Delete Student">
                       <Trash2 size={14} className="text-red-500" />
                     </Button>
                     )}
@@ -1241,6 +1255,24 @@ export default function Students() {
                 <span className="font-bold text-gray-900">{deleteTarget.student_name}</span>?
                 This action cannot be undone.
               </p>
+              {(() => {
+                const held = Number(deleteTarget.fee_held || 0)
+                const collected = Number(deleteTarget.fee_collected || 0)
+                if (held <= 0 && collected <= 0) return null
+                const back = held + (refundOnDelete ? collected : 0)
+                return (
+                  <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-xs text-emerald-800 space-y-1.5">
+                    {held > 0 && <p>Held from the centre's wallet: <b>₹{held.toLocaleString('en-IN')}</b> — goes back.</p>}
+                    {collected > 0 && (
+                      <label className="flex items-start gap-2 cursor-pointer">
+                        <input type="checkbox" className="mt-0.5" checked={refundOnDelete} onChange={e => setRefundOnDelete(e.target.checked)} />
+                        <span>Return the fee collected — <b>₹{collected.toLocaleString('en-IN')}</b> — to the centre's wallet</span>
+                      </label>
+                    )}
+                    <p className="font-bold">Back to {deleteTarget.centers?.center_name || 'the centre'}'s wallet: ₹{back.toLocaleString('en-IN')}</p>
+                  </div>
+                )
+              })()}
               <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-700">
                 Any coupon reserved by this application will be released back for reuse.
               </div>

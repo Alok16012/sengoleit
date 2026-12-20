@@ -135,7 +135,12 @@ export async function computeCumulativeCourseFee({ programme_id, session_id, sem
     .from('fee_structures')
     .select('id, session_id, total_semesters')
     .eq('program_id', programme_id)
-  const fs = (structures || []).find(s => s.session_id === session_id) || (structures || [])[0]
+  // This session's own structure, else the course's general one (no session).
+  // Never "whichever row came back first": a course with a ₹60,000 general and
+  // a ₹1,50,000 session structure was billed on either, depending on row order.
+  const fs = (structures || []).find(s => session_id && s.session_id === session_id)
+    || (structures || []).find(s => !s.session_id)
+    || (structures || [])[0]
 
   // `duration` is stored in semesters for every programme (per the program form)
   // — a 3-year (Year-based) Ph.D is duration 6 — so it IS the total semester
@@ -295,7 +300,12 @@ export async function computeSemesterFeeStatus({ programme_id, session_id, durat
   }
   const { data: structures } = await supabase
     .from('fee_structures').select('id, session_id').eq('program_id', programme_id)
-  const fs = (structures || []).find(s => s.session_id === session_id) || (structures || [])[0]
+  // This session's own structure, else the course's general one (no session).
+  // Never "whichever row came back first": a course with a ₹60,000 general and
+  // a ₹1,50,000 session structure was billed on either, depending on row order.
+  const fs = (structures || []).find(s => session_id && s.session_id === session_id)
+    || (structures || []).find(s => !s.session_id)
+    || (structures || [])[0]
 
   let entryT = 0, divideT = 0, mulT = 0, mul2T = 0
   if (fs) {

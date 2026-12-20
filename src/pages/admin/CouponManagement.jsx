@@ -1534,6 +1534,7 @@ export default function CouponManagement() {
                               <span className="text-xs text-gray-300">—</span>
                             ) : (
                               <div className="flex items-center justify-center gap-2">
+                                {applyBtn(c)}
                                 {may('coupons.edit') && (
                                 <button onClick={() => { setEditCode(c); setEditAmount(String(Math.round(Number(c.face_value || 0)))) }}
                                   title="Edit amount"
