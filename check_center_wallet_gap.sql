@@ -9,7 +9,7 @@
 -- students only. Anything else that took money out of the wallet makes the two
 -- disagree. This lists, for one centre, every place the money can be:
 --
---   1  verified recharges (money in)
+--   1  verified recharges + spent ADMISSION coupons (money in)
 --   2  wallet balance now
 --   3  used = 1 − 2                                  (Wallet Summary card)
 --   4  fee_collected of Approved students            (Payment Summary card)
@@ -46,7 +46,7 @@ recharged AS (
 coupons_spent AS (
   SELECT COALESCE(SUM(k.face_value), 0) AS amt
     FROM coupons k JOIN c ON k.center_id = c.id
-   WHERE lower(COALESCE(k.coupon_type, 'discount')) <> 'approval'
+   WHERE lower(COALESCE(k.coupon_type, 'discount')) = 'discount'   -- admission coupons only, as the Wallet Summary
      AND (k.is_used OR k.used_at IS NOT NULL)
 ),
 st AS (

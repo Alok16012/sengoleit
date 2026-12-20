@@ -660,7 +660,7 @@ export default function StudentForm({ viewOnly = false }) {
       supabase.from('programs').select('id, program_name, course_code, department_id, programme_type_id, semester_year, duration, complete_duration').order('program_name'),
       supabase.from('departments').select('id, name').order('name'),
       supabase.from('centers').select('id, center_name, center_code').order('center_name'),
-      supabase.from('academic_sessions').select('id, session_name, start_date, end_date, academic_year, status').order('session_name'),
+      supabase.from('academic_sessions').select('*').order('session_name'),
       supabase.from('study_modes').select('id, mode_name').order('mode_name'),
       supabase.from('boards').select('id, name, type').order('name'),
       supabase.from('countries').select('id, country_name').order('country_name'),
@@ -950,8 +950,14 @@ export default function StudentForm({ viewOnly = false }) {
   }
 
   const selectedSession = sessions.find(s => s.id === form.session_id)
+  // Date of Submission falls in the session's Date of Submission range
+  // (start_date / end_date); Date of Admission in its Date of Admission range
+  // (session_start_date / session_end_date), or the submission range when the
+  // session has none set.
   const sessionMinDate = selectedSession?.start_date || ''
   const sessionMaxDate = selectedSession?.end_date || ''
+  const admissionMinDate = selectedSession?.session_start_date || sessionMinDate
+  const admissionMaxDate = selectedSession?.session_end_date || sessionMaxDate
 
   // The admission-number year follows the session: prefer the session start
   // year, then the first 4-digit year in the session name, else current year.
@@ -1719,12 +1725,12 @@ export default function StudentForm({ viewOnly = false }) {
                 label="Date of Admission *"
                 value={form.date_of_admission}
                 onChange={set('date_of_admission')}
-                min={sessionMinDate || undefined}
-                max={sessionMaxDate || undefined}
+                min={admissionMinDate || undefined}
+                max={admissionMaxDate || undefined}
                 readOnly={isReadOnly || isDateLocked('date_of_admission')}
                 hint={
-                  sessionMinDate && sessionMaxDate
-                    ? `Between ${fmtDate(sessionMinDate)} and ${fmtDate(sessionMaxDate)}`
+                  admissionMinDate && admissionMaxDate
+                    ? `Between ${fmtDate(admissionMinDate)} and ${fmtDate(admissionMaxDate)}`
                     : 'Select a session first'
                 }
               />

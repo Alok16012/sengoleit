@@ -75,7 +75,7 @@ export default function SessionForm() {
           </div>
           <div>
             <p className="text-xs font-bold text-gray-700 mb-0.5">Date of Admission</p>
-            <p className="text-[11px] text-gray-400 mb-2">When the course runs (e.g. July 2026 – June 2027). Semesters are counted from its start.</p>
+            <p className="text-[11px] text-gray-400 mb-2">A student's Date of Admission must fall in this range. Semester timing counts from its start.</p>
             <div className="grid grid-cols-2 gap-4">
               <DateInput label="Admission Start Date" value={form.session_start_date || ''} onChange={set('session_start_date')} />
               <DateInput label="Admission End Date" value={form.session_end_date || ''} onChange={set('session_end_date')} min={form.session_start_date || undefined} />

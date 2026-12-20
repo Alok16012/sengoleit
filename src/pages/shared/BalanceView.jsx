@@ -254,8 +254,11 @@ export default function BalanceView() {
   // the balances — the money has not been spent yet. A SPENT coupon is added
   // to what the centre has recharged, and since used = recharged − available,
   // and available did not change, the same amount lands in Used Balance too.
+  //
+  // Only ADMISSION coupons count here. Course Coupons and approval codes are
+  // left out of every figure on this page.
   const couponSum = (pred) => coupons
-    .filter(c => (c.coupon_type || 'discount').toLowerCase() !== 'approval')
+    .filter(c => (c.coupon_type || 'discount').toLowerCase() === 'discount')
     .filter(pred)
     .reduce((s, c) => s + Number(c.face_value || 0), 0)
   const couponUsed = couponSum(c => !!(c.is_used || c.used_at))
@@ -372,7 +375,7 @@ export default function BalanceView() {
         <div className="bg-emerald-50 border border-emerald-100 rounded-2xl p-4">
           <div className="flex items-center gap-2 mb-2">
             <Ticket size={16} className="text-emerald-600" />
-            <p className="text-xs font-semibold text-emerald-700">Available Coupon</p>
+            <p className="text-xs font-semibold text-emerald-700">Available Admission Coupon</p>
           </div>
           <p className="text-2xl font-bold text-emerald-800">₹{couponAvailable.toLocaleString()}</p>
           <p className="text-[11px] text-emerald-500 mt-1">
@@ -387,7 +390,7 @@ export default function BalanceView() {
           </div>
           <p className="text-2xl font-bold text-blue-800">₹{totalRecharged.toLocaleString()}</p>
           <p className="text-[11px] text-blue-500 mt-1">
-            {couponUsed > 0 ? 'Recharged + coupons used' : 'Total recharged'}
+            {couponUsed > 0 ? 'Recharged + admission coupons used' : 'Total recharged'}
           </p>
         </div>
 
