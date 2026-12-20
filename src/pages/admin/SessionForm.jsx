@@ -66,19 +66,19 @@ export default function SessionForm() {
             <Input label="Academic Year" placeholder="2024-25" value={form.academic_year} onChange={set('academic_year')} />
           </div>
           <div>
-            <p className="text-xs font-bold text-gray-700 mb-0.5">Admission Range</p>
-            <p className="text-[11px] text-gray-400 mb-2">Students can be admitted with an admission date in this range.</p>
+            <p className="text-xs font-bold text-gray-700 mb-0.5">Date of Submission</p>
+            <p className="text-[11px] text-gray-400 mb-2">Students can be admitted with a date of submission in this range.</p>
             <div className="grid grid-cols-2 gap-4">
-              <DateInput label="Admission Start Date" value={form.start_date} onChange={set('start_date')} />
-              <DateInput label="Admission End Date" value={form.end_date} onChange={set('end_date')} min={form.start_date || undefined} />
+              <DateInput label="Submission Start Date" value={form.start_date} onChange={set('start_date')} />
+              <DateInput label="Submission End Date" value={form.end_date} onChange={set('end_date')} min={form.start_date || undefined} />
             </div>
           </div>
           <div>
-            <p className="text-xs font-bold text-gray-700 mb-0.5">Session Range</p>
+            <p className="text-xs font-bold text-gray-700 mb-0.5">Date of Admission</p>
             <p className="text-[11px] text-gray-400 mb-2">When the course runs (e.g. July 2026 – June 2027). Semesters are counted from its start.</p>
             <div className="grid grid-cols-2 gap-4">
-              <DateInput label="Session Start Date" value={form.session_start_date || ''} onChange={set('session_start_date')} />
-              <DateInput label="Session End Date" value={form.session_end_date || ''} onChange={set('session_end_date')} min={form.session_start_date || undefined} />
+              <DateInput label="Admission Start Date" value={form.session_start_date || ''} onChange={set('session_start_date')} />
+              <DateInput label="Admission End Date" value={form.session_end_date || ''} onChange={set('session_end_date')} min={form.session_start_date || undefined} />
             </div>
           </div>
           <div className="grid grid-cols-2 gap-4">

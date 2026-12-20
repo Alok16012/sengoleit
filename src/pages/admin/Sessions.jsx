@@ -52,8 +52,8 @@ export default function Sessions() {
             { header: 'Session Name', value: s => s.session_name || '' },
             { header: 'Period', value: s => s.session_period || '' },
             { header: 'Academic Year', value: s => s.academic_year || '' },
-            { header: 'Admission Range', value: s => [s.start_date, s.end_date].map(d => (d ? formatDate(d) : '')).filter(Boolean).join(' to ') },
-            { header: 'Session Range', value: s => [s.session_start_date, s.session_end_date].map(d => (d ? formatDate(d) : '')).filter(Boolean).join(' to ') },
+            { header: 'Date of Submission', value: s => [s.start_date, s.end_date].map(d => (d ? formatDate(d) : '')).filter(Boolean).join(' to ') },
+            { header: 'Date of Admission', value: s => [s.session_start_date, s.session_end_date].map(d => (d ? formatDate(d) : '')).filter(Boolean).join(' to ') },
             { header: 'Current', value: s => (s.is_current ? 'Yes' : '') },
             { header: 'Status', value: s => s.status || 'Active' },
           ]} />
@@ -69,8 +69,8 @@ export default function Sessions() {
               <Th>Session Name</Th>
               <Th>Period</Th>
               <Th>Academic Year</Th>
-              <Th>Admission Range</Th>
-              <Th>Session Range</Th>
+              <Th>Date of Submission</Th>
+              <Th>Date of Admission</Th>
               <Th>Current</Th>
               <Th>Status</Th>
               <Th>Actions</Th>

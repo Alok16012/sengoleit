@@ -37,6 +37,10 @@ export default function PaymentSummary() {
   // Deductions keyed by student id ({} = none, null = migration not run).
   const [ledger, setLedger] = useState({})
   const [held, setHeld] = useState([])
+  // Re-registration fees taken from the wallet for requests the university has
+  // not decided yet. They are out of the wallet (so in the Wallet Summary's
+  // Used Balance) but on no student's fee_collected until approval.
+  const [reRegHeld, setReRegHeld] = useState([])
 
   useEffect(() => {
     if (!user) return
@@ -86,6 +90,14 @@ export default function PaymentSummary() {
     if (centerIds) hq = hq.in('center_id', centerIds)
     const { data: heldRows } = await hq
     setHeld(heldRows || [])
+    // held_at arrives with add_re_registration_hold.sql; without it nothing is
+    // held at request time, so an error correctly means "none".
+    let rq = supabase.from('re_registrations')
+      .select('id, fee_amount, to_term, requested_at, held_at, students(student_name, admission_number, enrollment_no, programs(program_name)), centers(id, center_name)')
+      .eq('status', 'Pending').not('held_at', 'is', null).gt('fee_amount', 0)
+    if (centerIds) rq = rq.in('center_id', centerIds)
+    const { data: rrRows, error: rrErr } = await rq
+    setReRegHeld(rrErr ? [] : (rrRows || []))
     // null = add_student_fee_ledger.sql not run — the page then falls back to
     // the old one-total-per-student view instead of an empty statement.
     setLedger(await fetchFeeLedger((students || []).map(s => s.id)))
@@ -97,7 +109,10 @@ export default function PaymentSummary() {
   )
 
   const totalCollected = data.reduce((sum, s) => sum + Number(s.fee_collected || 0), 0)
-  const totalHeld = held.reduce((sum, s) => sum + Number(s.fee_held || 0), 0)
+  const totalAdmissionHeld = held.reduce((sum, s) => sum + Number(s.fee_held || 0), 0)
+  const totalReRegHeld = reRegHeld.reduce((sum, r) => sum + Number(r.fee_amount || 0), 0)
+  const totalHeld = totalAdmissionHeld + totalReRegHeld
+  const heldCount = held.length + reRegHeld.length
   const fmt = n => `₹${Number(n || 0).toLocaleString('en-IN')}`
 
   // One line per deduction, newest first — admission, each re-registration and
@@ -127,7 +142,7 @@ export default function PaymentSummary() {
         <StatCard label="Total Fee Deducted" value={fmt(totalCollected)} sub={`${data.length} enrolled student${data.length === 1 ? '' : 's'}`} color="green" icon={IndianRupee} />
         {totalHeld > 0 && (
           <StatCard label="Held — Awaiting Approval" value={fmt(totalHeld)}
-            sub={`${held.length} student${held.length === 1 ? '' : 's'} forwarded, not approved yet`} color="amber" icon={IndianRupee} />
+            sub={`${heldCount} request${heldCount === 1 ? '' : 's'} not approved yet`} color="amber" icon={IndianRupee} />
         )}
         {role !== 'admin' && (
           <>
@@ -140,11 +155,11 @@ export default function PaymentSummary() {
         )}
       </div>
 
-      {held.length > 0 && (
+      {heldCount > 0 && (
         <div className="mb-6 rounded-2xl border border-amber-100 bg-amber-50/50 p-4">
           <p className="text-xs font-bold text-amber-800 mb-2">
-            Held from the wallet for students not approved yet — {fmt(totalHeld)}. It counts in the Wallet Summary's Used Balance;
-            it moves into Fee Deducted when the student is approved, and comes back to the wallet if the student is rejected.
+            Held from the wallet, not approved yet — {fmt(totalHeld)}. It counts in the Wallet Summary's Used Balance;
+            it moves into Fee Deducted when the university approves, and comes back to the wallet if it is rejected.
           </p>
           <div className="divide-y divide-amber-100">
             {held.map(s => (
@@ -153,6 +168,14 @@ export default function PaymentSummary() {
                   <span className="font-normal text-gray-400"> · {s.programs?.program_name || '—'}{role === 'admin' && s.centers?.center_name ? ` · ${s.centers.center_name}` : ''} · {s.status || 'Pending'}</span>
                 </span>
                 <span className="font-bold text-amber-700 whitespace-nowrap">{fmt(s.fee_held)}</span>
+              </div>
+            ))}
+            {reRegHeld.map(r => (
+              <div key={r.id} className="flex items-center justify-between gap-3 py-1.5 text-xs">
+                <span className="text-gray-800 font-semibold">{r.students?.student_name || '—'}
+                  <span className="font-normal text-gray-400"> · Re-Registration → {r.to_term || '—'}{role === 'admin' && r.centers?.center_name ? ` · ${r.centers.center_name}` : ''} · requested {formatDate(r.requested_at)}</span>
+                </span>
+                <span className="font-bold text-amber-700 whitespace-nowrap">{fmt(r.fee_amount)}</span>
               </div>
             ))}
           </div>
