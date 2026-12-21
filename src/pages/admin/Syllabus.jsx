@@ -352,28 +352,25 @@ export default function Syllabus() {
     const pid = active.program_id
     const sid = active.session_id || null
 
-    // Wipe existing rows for this course, then re-insert the current set.
-    let dq = supabase.from('syllabus_subjects').delete().eq('program_id', pid)
-    dq = sid ? dq.eq('session_id', sid) : dq.is('session_id', null)
-    await dq
-
+    // One transaction in the database: papers are updated in place, and when a
+    // code or name changes, the scheme and the students' marks filed under the
+    // old one move with it. Deleting and re-inserting the rows here used to
+    // leave the scheme blank and the marksheet empty (add_save_syllabus.sql).
     const valid = rows.filter(r => (r.subject_name || '').trim() || (r.subject_code || '').trim() || (r.paper_no || '').trim())
-    if (valid.length) {
-      const { error } = await supabase.from('syllabus_subjects').insert(
-        valid.map((r, idx) => ({
-          program_id: pid,
-          session_id: sid,
-          semester: parseInt(r.semester, 10) || null,
-          paper_no: (r.paper_no || '').trim() || null,
-          subject_code: (r.subject_code || '').trim() || null,
-          subject_name: (r.subject_name || '').trim() || null,
-          criteria: (r.criteria || '').trim() || null,
-          pdf_url: (r.pdf_url || '').trim() || null,
-          sort_order: idx,
-        }))
-      )
-      if (error) { alert('Save failed: ' + error.message); setSaving(false); return }
-    }
+    const { error } = await supabase.rpc('save_syllabus', {
+      p_program: pid,
+      p_session: sid,
+      p_rows: valid.map(r => ({
+        id: r.id || null,
+        semester: parseInt(r.semester, 10) || null,
+        paper_no: r.paper_no || '',
+        subject_code: r.subject_code || '',
+        subject_name: r.subject_name || '',
+        criteria: r.criteria || '',
+        pdf_url: r.pdf_url || '',
+      })),
+    })
+    if (error) { alert('Save failed: ' + error.message); setSaving(false); return }
     // refresh count for this course
     setCounts(prev => ({ ...prev, [keyOf(active)]: valid.length }))
     setSaving(false); setSaved(true)

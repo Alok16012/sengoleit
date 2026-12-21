@@ -1406,7 +1406,7 @@ export function statementOfGradesHTML(s, rows = [], meta = {}) {
            above the Semester strip instead of pushing it onto the QR. -->
       <table class="sog-marks${marked.length > 10 ? ' dense' : ''}">
         <colgroup>
-          <col style="width:14mm"/><col/><col style="width:9mm"/>
+          <col style="width:18mm"/><col/><col style="width:9mm"/>
           <col style="width:12.7mm"/><col style="width:14.7mm"/>
           <col style="width:14mm"/><col style="width:14.5mm"/>
           <col style="width:10.2mm"/><col style="width:15.2mm"/><col style="width:10.9mm"/>
@@ -1429,7 +1429,7 @@ export function statementOfGradesHTML(s, rows = [], meta = {}) {
         </thead>
         <tbody>
           ${marked.map(r => `<tr>
-            <td>${cell(r.subject_code)}</td>
+            <td class="code${String(r.subject_code || '').trim().length > 9 ? ' long' : ''}">${cell(r.subject_code)}</td>
             <td class="name">${cell(r.subject_name)}</td>
             <td class="cr">${cell(r.credit || '')}</td>
             <td>${pair(minOf(r.maxI), r.maxI)}</td>
@@ -1509,6 +1509,10 @@ export const STATEMENT_OF_GRADES_STYLE = `
   /* Credit is a single digit under a one-word heading: as narrow as the
      heading allows, so the room goes to Subject Name. */
   .sog-marks .cr { padding-left:0.2mm; padding-right:0.2mm; }
+  /* The code column holds five letters, a space and three digits on one line
+     (PGDCA 101). A longer code prints smaller rather than wrapping. */
+  .sog-marks td.code { white-space:nowrap; }
+  .sog-marks td.code.long { font-size:6.2pt; }
   .sog-marks td.name { text-align:left; padding-left:1mm; white-space:normal; overflow-wrap:anywhere; }
   .sog-marks tr.total td { font-size:8.6pt; }
   .sog-strip { display:flex; justify-content:space-between; align-items:flex-start; margin-top:auto; }
