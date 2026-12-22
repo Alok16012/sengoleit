@@ -3,6 +3,7 @@ import { computeSemesterFeeStatus } from './courseFee'
 import { recordFeeDeduction } from './feeLedger'
 import { admitCardsForMany } from './semesterAdmitCards'
 import { fetchDeclaredSemesters } from './semesterResults'
+import { examEndDateFor } from './examSettings'
 
 // Re-Registration — moving a student into their next semester / year.
 // The centre raises the request, and the fee is held from its wallet there and
@@ -37,6 +38,34 @@ export function currentSemOf(student) {
   const total = Number(student?.programs?.duration) || 0
   const sem = isYear ? n * 2 : n
   return total ? Math.min(sem, total) : sem
+}
+
+// Where an enrolled student stands with re-registration:
+//   'pending'  a request is waiting for the Account Dept
+//   'final'    in the last term, nothing left to re-register for
+//   'waiting'  the term's exams are not over
+//   'blocked'  the term's admit card or result is missing
+//   'due'      the term is finished and the next one is not yet requested
+//
+// A student is "due" again after every term — a 4-semester course re-registers
+// three times — so an approved request for an earlier term does not end it.
+//
+// Two things have to say the term is over. The Examination Calendar's end date
+// is the softer of them: no date means no signal to wait for, so it cannot be
+// the only gate — a blank calendar used to make a freshly enrolled student due
+// on day one. The Exam Section's own record is the real one, and that is what
+// 'blocked' reads: the admit card issued for this semester and the result
+// declared against it.
+//
+// The centre's Re-Registration page and the admin's Students → RR tab both read
+// this, so the two lists cannot disagree.
+export function reRegState(student, { reReg, endDates, admitCards, results } = {}) {
+  if (reReg?.[student.id]?.status === 'Pending') return 'pending'
+  if (nextTerm(student).atEnd) return 'final'
+  const end = examEndDateFor(student, endDates)
+  if (end && new Date(end) > new Date()) return 'waiting'
+  if (reRegBlocker(student, { admitCards, results })) return 'blocked'
+  return 'due'
 }
 
 // Why this student cannot be re-registered yet, or null when they can.

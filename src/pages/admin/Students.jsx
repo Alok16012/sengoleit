@@ -16,9 +16,10 @@ import { exportCsv, exportPdf } from '../../utils/exportTable'
 import { matchesSearch } from '../../utils/studentSearch'
 import { generateAllDocumentsPDF } from '../../utils/generateAllDocumentsPDF'
 import ReRegistrationModal from '../../components/ReRegistrationModal'
-import { fetchReRegistrations, nextTerm } from '../../utils/reRegistration'
+import { fetchReRegistrations, nextTerm, reRegState } from '../../utils/reRegistration'
+import { fetchExamEndDates } from '../../utils/examSettings'
 import { fetchCourierSems } from '../../utils/courierSems'
-import { fetchResultsForMany } from '../../utils/semesterResults'
+import { fetchResultsForMany, fetchDeclaredSemesters } from '../../utils/semesterResults'
 import SemesterResultViewModal from '../../components/SemesterResultViewModal'
 import { fetchPrintedDocs, openStatementOfGrades, openFinalCertificate } from '../../utils/printedDocs'
 import { docTitle } from '../../utils/printDocs'
@@ -28,8 +29,9 @@ import RegistrationCardModal from '../../components/RegistrationCardModal'
 import AdmitCardListModal from '../../components/AdmitCardListModal'
 import { useAuth } from '../../context/AuthContext'
 
-// RR = students with a re-registration request, whatever its outcome.
+// RR = re-registration, split into the RR_TABS below.
 const STATUS_FILTERS = ['All', 'Pending', 'Hold', 'Approved', 'Rejected', 'RR']
+const RR_TABS = [['complete', 'Complete'], ['pending', 'Pending']]
 
 // The documents a lookup role checks for, and can upload when missing: [column, label].
 const PENDING_DOCS = [
@@ -253,6 +255,10 @@ export default function Students() {
   const [toDate, setToDate] = useState('')
   // Re-Registration: latest request per student ({} = none, null = table missing)
   const [reReg, setReReg] = useState({})
+  // What decides whether a re-registration is due: { endDates, results }.
+  // null until read, and then nobody is listed as due.
+  const [reRegGate, setReRegGate] = useState(null)
+  const [rrTab, setRrTab] = useState('complete')
   const [reRegStudent, setReRegStudent] = useState(null)
   // Every issued semester card, keyed by student id — lets the Admit Card
   // icon open a picker instead of only ever downloading the latest semester.
@@ -523,6 +529,13 @@ export default function Students() {
       setAdmitCards(await admitCardsForMany((data || []).map(s => s.id)))
     } catch (e) { console.error('Admit cards fetch failed:', e) }
     try {
+      const [endDates, results] = await Promise.all([
+        fetchExamEndDates((data || []).map(s => s.session_id)),
+        fetchDeclaredSemesters((data || []).map(s => s.id)),
+      ])
+      setReRegGate({ endDates, results })
+    } catch (e) { console.error('Re-registration due check failed:', e) }
+    try {
       setCourier(await fetchCourierSems())
     } catch (e) { console.error('Courier fetch failed:', e) }
     setLoading(false)
@@ -548,7 +561,20 @@ export default function Students() {
   const lookupFields = [sName, sFather, sDob, sEnroll].filter(v => String(v).trim()).length
   const lookupReady = !lookup || lookupFields >= 2
 
-  const filtered = !lookupReady ? [] : data.filter(s => {
+  // Which RR tab a student belongs to, or null for neither. Pending = the
+  // re-registration is still to be done: the current term is finished and the
+  // next not requested, or a request is waiting or was rejected. Someone who
+  // re-registered once and now owes the next term is Pending, not Complete.
+  const rrTabOf = (s) => {
+    const last = reReg?.[s.id]
+    if (last && last.status !== 'Approved') return 'pending'
+    if (s.status === 'Approved' && reReg && reRegGate
+      && reRegState(s, { reReg, admitCards, ...reRegGate }) === 'due') return 'pending'
+    return last ? 'complete' : null
+  }
+
+  // Everything but the status tab, so the RR tabs can count what they hold.
+  const inScope = !lookupReady ? [] : data.filter(s => {
     if (lookup) {
       if (sName.trim() && !norm(s.student_name).includes(norm(sName))) return false
       if (sFather.trim() && !norm(s.fathers_name).includes(norm(sFather))) return false
@@ -567,9 +593,14 @@ export default function Students() {
     const day = localDay(s.created_at)
     if (fromDate && (!day || day < fromDate)) return false
     if (toDate && (!day || day > toDate)) return false
-    const matchStatus = lookup ? (view === 'all' || s.status === view) : statusFilter === 'All'
-      || (statusFilter === 'RR' ? !!reReg?.[s.id] : s.status === statusFilter)
-    return matchesSearch(s, search) && matchStatus
+    return matchesSearch(s, search)
+  })
+  const onRR = !lookup && statusFilter === 'RR'
+  const rrOf = onRR ? Object.fromEntries(inScope.map(s => [s.id, rrTabOf(s)])) : {}
+  const filtered = inScope.filter(s => {
+    if (lookup) return view === 'all' || s.status === view
+    if (onRR) return rrOf[s.id] === rrTab
+    return statusFilter === 'All' || s.status === statusFilter
   })
 
   // The lookup role's matches are few — fetch their semester results.
@@ -625,7 +656,7 @@ export default function Students() {
     if (fromDate || toDate) {
       m.push(`Entered: ${fromDate ? formatDate(fromDate) : 'start'} to ${toDate ? formatDate(toDate) : 'today'}`)
     }
-    if (statusFilter !== 'All') m.push(`Status: ${statusFilter}`)
+    if (statusFilter !== 'All') m.push(`Status: ${statusFilter}${onRR ? ` ${RR_TABS.find(([k]) => k === rrTab)[1]}` : ''}`)
     // programList / sessionList / centerList are what this page actually holds.
     // These lines named programs / sessions / centers, which do not exist here,
     // so choosing any of those filters made Export PDF throw on click and do
@@ -827,6 +858,28 @@ export default function Students() {
             </button>
           )}
         </div>
+        {onRR && (
+        <div className="w-full flex items-center gap-1.5 flex-wrap">
+          {RR_TABS.map(([key, label]) => (
+            <button key={key} onClick={() => setRrTab(key)}
+              className={`px-3 py-2 rounded-xl text-xs font-semibold transition-all ${
+                rrTab === key
+                  ? 'bg-[#933d18] text-white shadow-sm'
+                  : 'bg-white border border-gray-200 text-gray-500 hover:border-[#933d18]/40 hover:text-[#933d18]'
+              }`}>
+              {label}
+              <span className={`ml-1.5 ${rrTab === key ? 'text-white/70' : 'text-gray-400'}`}>
+                ({inScope.filter(s => rrOf[s.id] === key).length})
+              </span>
+            </button>
+          ))}
+          <span className="text-[11px] text-gray-400 ml-1">
+            {rrTab === 'pending'
+              ? 'Current term finished (admit card issued, result declared) — re-registration for the next term still to be done'
+              : 'Re-registered — nothing due right now'}
+          </span>
+        </div>
+        )}
       </div>
       )}
 
@@ -1045,7 +1098,11 @@ export default function Students() {
                 <Td>
                   {/* On the RR tab the column reads the re-registration — which
                       term to which, and where the request stands. */}
-                  {statusFilter === 'RR' && reReg?.[s.id] ? (() => {
+                  {onRR && rrTab === 'pending' && (reReg?.[s.id]?.status || 'Approved') === 'Approved' ? (
+                    <span className="inline-block text-[10px] font-bold px-2 py-1 rounded-lg whitespace-nowrap bg-amber-50 text-amber-700">
+                      {nextTerm(s).currentLabel} → {nextTerm(s).nextLabel} · Due
+                    </span>
+                  ) : onRR && reReg?.[s.id] ? (() => {
                     const rr = reReg[s.id]
                     const tone = rr.status === 'Approved' ? 'bg-emerald-50 text-emerald-700'
                       : rr.status === 'Rejected' ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'

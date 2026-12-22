@@ -6,7 +6,7 @@ import PageHeader from '../../components/ui/PageHeader'
 import Button from '../../components/ui/Button'
 import { Search, RefreshCw, CheckCircle, Clock } from 'lucide-react'
 import ReRegistrationModal from '../../components/ReRegistrationModal'
-import { fetchReRegistrations, nextTerm, reRegBlocker } from '../../utils/reRegistration'
+import { fetchReRegistrations, nextTerm, reRegBlocker, reRegState } from '../../utils/reRegistration'
 import { admitCardsForMany } from '../../utils/semesterAdmitCards'
 import { fetchDeclaredSemesters } from '../../utils/semesterResults'
 import { fetchExamEndDates, examEndDateFor } from '../../utils/examSettings'
@@ -77,25 +77,7 @@ export default function CenterReRegistration() {
     setLoading(false)
   }
 
-  // A student is "due" whenever they are not waiting on a decision, the course
-  // still has a term left, and their current term is actually finished —
-  // including one who re-registered last term, since a 4-semester course
-  // re-registers three times. Only the final term is an end state.
-  //
-  // Two things have to say the term is over. The Examination Calendar's end
-  // date is the softer of them: no date means no signal to wait for, so it
-  // cannot be the only gate — a blank calendar used to make a freshly enrolled
-  // student due on day one. The Exam Section's own record is the real one, and
-  // that is what 'blocked' reads: the admit card issued for this semester and
-  // the result declared against it.
-  const stateOf = (s) => {
-    if (reReg?.[s.id]?.status === 'Pending') return 'pending'
-    if (nextTerm(s).atEnd) return 'final'
-    const end = examEndDateFor(s, endDates)
-    if (end && new Date(end) > new Date()) return 'waiting'
-    if (reRegBlocker(s, { admitCards, results })) return 'blocked'
-    return 'due'
-  }
+  const stateOf = (s) => reRegState(s, { reReg, endDates, admitCards, results })
 
   const filtered = data.filter(s => {
     const hay = `${s.student_name} ${s.enrollment_no} ${s.admission_number} ${s.mobile_no}`.toLowerCase()
