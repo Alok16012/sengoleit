@@ -134,10 +134,12 @@ function MultiSearchSelect({ label, allLabel, values, onChange, options, minWidt
 }
 
 export default function Syllabus() {
-  const { may, mayTab, profile } = useAuth()
-  // A course's syllabus is locked once it is Done — only the admin can still
-  // change it, so a finished entry is not edited by accident.
-  const isAdmin = profile?.role === 'admin'
+  const { may, mayTab } = useAuth()
+  // Adding a syllabus to a course that has none and editing one already
+  // saved are separate permissions (User Management → Syllabus). The admin
+  // has both.
+  const mayOpen = cnt => may(cnt > 0 ? 'syllabus.edit' : 'syllabus.add')
+  const mayWrite = may('syllabus.add') || may('syllabus.edit')
   const [structs, setStructs]         = useState([])   // fee_structures master
   const [programs, setPrograms]       = useState([])
   const [departments, setDepartments] = useState([])
@@ -427,7 +429,7 @@ export default function Syllabus() {
           <div className="bg-white border border-gray-100 rounded-2xl shadow-sm overflow-hidden">
             <div className="flex items-center justify-between px-5 py-3 border-b border-gray-100">
               <h3 className="font-bold text-gray-800">Semester {activeSem} — Subjects / Papers</h3>
-              {may('syllabus.manage') && (
+              {mayWrite && (
               <Button onClick={handleSave} disabled={saving}>
                 <Save size={14} /> {saving ? 'Saving...' : saved ? '✓ Saved' : 'Save Syllabus'}
               </Button>
@@ -499,7 +501,7 @@ export default function Syllabus() {
                         )}
                       </td>
                       <td className="px-4 py-2 text-center">
-                        {may('syllabus.manage') && (
+                        {mayWrite && (
                         <button onClick={() => delRow(r._key)} title="Delete subject"
                           className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 bg-red-50 hover:bg-red-100 px-2.5 py-1.5 rounded-lg transition-colors">
                           <Trash2 size={13} /> Delete
@@ -511,7 +513,7 @@ export default function Syllabus() {
                 </tbody>
               </table>
             </div>
-            {may('syllabus.manage') && (
+            {mayWrite && (
             <div className="p-3 border-t border-gray-100">
               <button onClick={addRow}
                 className="w-full flex items-center justify-center gap-1.5 py-2 text-xs font-semibold border border-dashed border-[#933d18]/30 text-[#933d18] rounded-lg hover:bg-[#933d18]/5 transition-colors">
@@ -561,7 +563,7 @@ export default function Syllabus() {
             <X size={14} /> Clear
           </button>
         )}
-        {may('syllabus.manage') && (
+        {may('syllabus.add') && (
         <button onClick={() => { setPicker(true); setPickQ(''); setMDept('all'); setMType('all'); setMSession('all') }}
           className="flex items-center gap-1.5 px-4 py-2.5 text-sm font-bold text-white bg-[#933d18] hover:bg-[#7a3215] rounded-xl transition-colors ml-auto">
           <Plus size={15} /> Add
@@ -698,7 +700,7 @@ export default function Syllabus() {
                         {/* The icon follows the label: a plus only while there
                             is nothing to edit yet. It used to stay a plus on
                             done courses, so "Edit" read as another Add. */}
-                        {may('syllabus.manage') && (cnt === 0 || isAdmin) && (
+                        {mayOpen(cnt) && (
                         <button onClick={() => openCourse(s)}
                           className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-3 py-1.5 rounded-lg transition-colors">
                           {cnt > 0 ? <><Pencil size={13} /> Edit</> : <><Plus size={13} /> Add</>}
@@ -716,7 +718,7 @@ export default function Syllabus() {
                               className="inline-flex items-center gap-1 text-xs font-semibold text-[#933d18] bg-[#933d18]/8 hover:bg-[#933d18]/15 px-2.5 py-1.5 rounded-lg transition-colors">
                               <Eye size={12} /> View PDF
                             </a>
-                            {may('syllabus.manage') && (<>
+                            {may('syllabus.edit') && (<>
                             <label className="inline-flex items-center gap-1 text-xs font-semibold text-gray-600 bg-gray-100 hover:bg-gray-200 px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors">
                               <Upload size={12} /> {pdfBusyKey === keyOf(s) ? '...' : 'Replace'}
                               <input type="file" accept="application/pdf,image/*" className="hidden"
@@ -726,7 +728,7 @@ export default function Syllabus() {
                               className="text-red-300 hover:text-red-500"><X size={14} /></button>
                             </>)}
                           </div>
-                        ) : may('syllabus.manage') && (
+                        ) : mayWrite && (
                           <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-500 border border-dashed border-gray-300 hover:border-[#933d18] hover:text-[#933d18] px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors">
                             <FileText size={13} /> {pdfBusyKey === keyOf(s) ? 'Uploading...' : 'Upload PDF'}
                             <input type="file" accept="application/pdf,image/*" className="hidden"

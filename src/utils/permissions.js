@@ -37,7 +37,10 @@ export const PERMISSION_GROUPS = [
   ] },
   { key: 'schemes', label: 'Schemes', path: '/admin/schemes', perms: [
     ['schemes.view', 'View schemes'],
-    ['schemes.manage', 'Add, edit, delete schemes and papers'],
+    // Add and Edit are separate: a course whose scheme is already saved opens
+    // only with Edit.
+    ['schemes.add', 'Add scheme (course with no scheme yet)'],
+    ['schemes.edit', 'Edit scheme already added'],
   ] },
   { key: 'super_centers', label: 'Super Centers', path: '/admin/super-centers', perms: [
     ['super_centers.view', 'View super centers'],
@@ -144,7 +147,8 @@ export const PERMISSION_GROUPS = [
   ] },
   { key: 'syllabus', label: 'Syllabus', path: '/admin/syllabus', tabs: [['pending','Pending'],['done','Done'],['all','All']], perms: [
     ['syllabus.view', 'View syllabus'],
-    ['syllabus.manage', 'Add, edit syllabus'],
+    ['syllabus.add', 'Add syllabus (course with no syllabus yet)'],
+    ['syllabus.edit', 'Edit syllabus already added'],
   ] },
   { key: 'ebooks', label: 'E-Books', path: '/admin/ebooks', perms: [
     ['ebooks.view', 'View e-books'],

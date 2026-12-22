@@ -76,7 +76,8 @@ SELECT x.perm, unnest(x.tables), x.access FROM (VALUES
   ('departments.manage',       ARRAY['departments'], 'w'),
   ('programs.manage',          ARRAY['programs','programme_types','study_modes','modes_of_study'], 'w'),
   ('boards.manage',            ARRAY['boards'], 'w'),
-  ('schemes.manage',           ARRAY['schemes','scheme_papers','syllabus_subjects'], 'w'),
+  ('schemes.add',              ARRAY['schemes','scheme_papers','syllabus_subjects'], 'w'),
+  ('schemes.edit',             ARRAY['schemes','scheme_papers','syllabus_subjects'], 'w'),
 
   ('dashboard.view',           ARRAY['students','centers'], 'r'),
 
@@ -146,7 +147,8 @@ SELECT x.perm, unnest(x.tables), x.access FROM (VALUES
   ('exam_section.print',       ARRAY['print_documents','print_history','certificate_numbers'], 'w'),
   ('exam_section.calendar',    ARRAY['exam_calendar'], 'w'),
 
-  ('syllabus.manage',          ARRAY['syllabus_subjects','course_syllabus_pdfs','scheme_papers'], 'w'),
+  ('syllabus.add',             ARRAY['syllabus_subjects','course_syllabus_pdfs','scheme_papers'], 'w'),
+  ('syllabus.edit',            ARRAY['syllabus_subjects','course_syllabus_pdfs','scheme_papers'], 'w'),
   ('ebooks.manage',            ARRAY['ebooks'], 'w')
 ) AS x(perm, tables, access);
 

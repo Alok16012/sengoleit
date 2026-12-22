@@ -30,7 +30,8 @@ DECLARE
   v_scheme int := 0;
   v_marks  int := 0;
 BEGIN
-  IF NOT has_any_perm(ARRAY['syllabus.manage']) THEN
+  -- Add for a course with no syllabus yet, Edit for one that has.
+  IF NOT has_any_perm(ARRAY[CASE WHEN EXISTS (SELECT 1 FROM syllabus_subjects x WHERE x.program_id = p_program AND x.session_id IS NOT DISTINCT FROM p_session) THEN 'syllabus.edit' ELSE 'syllabus.add' END]) THEN
     RAISE EXCEPTION 'You do not have permission to edit the syllabus.';
   END IF;
   PERFORM pg_advisory_xact_lock(hashtext('save_syllabus' || p_program::text));
