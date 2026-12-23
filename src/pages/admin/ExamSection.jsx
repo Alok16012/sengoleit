@@ -691,10 +691,26 @@ export default function ExamSection() {
   }
 
   async function withdrawAdmitCard(student, sem) {
-    if (!confirm(`Withdraw Semester ${sem}'s admit card for ${student.student_name}?\n\nIt disappears from the student portal and the semester goes back to "Select Papers".`)) return
-    const { error } = await deleteAdmitCard(student.id, sem)
-    if (error) { alert('Could not withdraw: ' + error.message); return }
+    const rupees = n => `₹${Number(n || 0).toLocaleString('en-IN')}`
+    const centre = student.centers?.center_name || 'the centre'
+    // Ask the database first, so the admin confirms the actual amount.
+    const plan = await deleteAdmitCard(student.id, sem, { preview: true })
+    if (plan.error) { alert('Could not delete the admit card: ' + plan.error.message); return }
+    const money = plan.refund > 0
+      ? `${rupees(plan.refund)} collected for Semester ${sem} goes back to ${centre}'s wallet. Issuing the card again will collect it again.`
+      : plan.reason === 'result_declared' ? `No money is returned: Semester ${sem}'s result is already declared.`
+      : plan.reason === 'later_card' ? 'No money is returned: a later semester\'s admit card is already issued.'
+      : `No money is returned: the Exam Section collected nothing separately for Semester ${sem}.`
+    if (!confirm(`Delete Semester ${sem}'s admit card for ${student.student_name}?\n\nIt disappears from the student portal.\n\n${money}`)) return
+    const done = await deleteAdmitCard(student.id, sem)
+    if (done.error) { alert('Could not delete the admit card: ' + done.error.message); return }
     await refreshIssued(student)
+    if (done.refund > 0) {
+      // Reopen on the reduced fee, so the semester offers Collect again.
+      setData(rows => rows.map(r => (r.id === student.id ? { ...r, fee_collected: done.fee_collected } : r)))
+      await openAdmitModal({ ...student, fee_collected: done.fee_collected })
+      alert(`Admit card deleted. ${rupees(done.refund)} returned to ${centre}'s wallet.`)
+    }
   }
 
   // Send Result — publishes a declared result to the student portal. Until this
@@ -1432,7 +1448,7 @@ export default function ExamSection() {
                               onClick={() => toggleAdmitVisible(admitModal.student, sem, !visible)}>
                               {visible ? <><Eye size={13} /> Active</> : <><EyeOff size={13} /> Deactive</>}
                             </Button>
-                            <Button size="sm" variant="danger" title="Withdraw this admit card"
+                            <Button size="sm" variant="danger" title="Delete this admit card and return its fee to the centre's wallet"
                               onClick={() => withdrawAdmitCard(admitModal.student, sem)}>
                               <Trash2 size={13} />
                             </Button>

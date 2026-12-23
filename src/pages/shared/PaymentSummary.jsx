@@ -240,7 +240,12 @@ export default function PaymentSummary() {
                       </span>
                       {e.term && <span className="text-[11px] text-gray-500 ml-1.5">{e.term}</span>}
                     </Td>
-                    <Td><span className="text-sm font-black text-red-600">− {fmt(e.amount)}</span></Td>
+                    <Td>
+                      {/* A refund is a negative line: money back in the wallet. */}
+                      {Number(e.amount) < 0
+                        ? <span className="text-sm font-black text-emerald-600">+ {fmt(-e.amount)}</span>
+                        : <span className="text-sm font-black text-red-600">− {fmt(e.amount)}</span>}
+                    </Td>
                   </Tr>
                 ))}
                 <Tr>

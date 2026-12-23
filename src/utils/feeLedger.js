@@ -44,6 +44,7 @@ export const LEDGER_KIND_LABEL = {
   exam_balance: 'Exam Balance',
   opening: 'Earlier Collection',
   coupon_refund: 'Coupon Refund',
+  admit_card_refund: 'Admit Card Deleted — Refund',
   research_document: 'Ph.D Document (Research Dept)',
   research_refund: 'Ph.D Fee Refund',
 }

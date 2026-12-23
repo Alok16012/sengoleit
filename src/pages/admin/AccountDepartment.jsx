@@ -3533,7 +3533,9 @@ function FeeBreakdown({ entries }) {
                 {e.term && <span className="text-[11px] text-gray-500 ml-1">{e.term}</span>}
               </td>
               <td className="py-1.5 text-gray-500">{e.note || '—'}</td>
-              <td className="py-1.5 text-right font-black text-red-600">− {fmt(e.amount)}</td>
+              <td className={`py-1.5 text-right font-black ${Number(e.amount) < 0 ? 'text-emerald-600' : 'text-red-600'}`}>
+                {Number(e.amount) < 0 ? `+ ${fmt(-e.amount)}` : `− ${fmt(e.amount)}`}
+              </td>
             </tr>
           ))}
           <tr>

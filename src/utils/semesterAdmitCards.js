@@ -98,11 +98,16 @@ export async function admitCardsForMany(studentIds) {
   return byStudent
 }
 
-// Withdraw the card entirely — the semester goes back to "Select Papers".
-export async function deleteAdmitCard(studentId, semester) {
-  const { error } = await supabase.from('student_admit_cards')
-    .delete().eq('student_id', studentId).eq('semester', semester)
-  return { error }
+// Delete the card, and return to the centre's wallet what the Exam Section
+// collected for that semester — one transaction in the database
+// (add_admit_card_delete_refund.sql). With preview: true nothing changes; it
+// only says what would come back.
+// Returns { refund, reason, fee_collected } or { error }.
+export async function deleteAdmitCard(studentId, semester, { preview = false } = {}) {
+  const { data, error } = await supabase.rpc('admin_delete_admit_card', {
+    p_student: studentId, p_semester: semester, p_preview: preview,
+  })
+  return error ? { error } : (data || {})
 }
 
 // The card the Exam Section issued for a student, with exactly the papers it
