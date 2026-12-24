@@ -1,6 +1,8 @@
 import { supabase } from '../lib/supabase'
-import { computeSemesterFeeStatus, holdAmount } from './courseFee'
+import { computeSemesterFeeStatus } from './courseFee'
 import { nextTerm } from './reRegistration'
+import { fetchFeeLedger } from './feeLedger'
+import { isPhdProgram } from './generateStudentCards'
 
 // Admin applies an unused Admission / Course Coupon to a student whose centre
 // forgot it at entry. See add_admin_apply_coupon.sql.
@@ -10,8 +12,11 @@ import { nextTerm } from './reRegistration'
 //     off the student row), and
 //   * whatever the centre was charged extra because the coupon was missing goes
 //     back to the centre wallet automatically (`refund`, see below).
+//
+// A student who already has a Course Coupon gets it REPLACED: the old one is
+// freed and only the difference counts. See add_replace_course_coupon.sql.
 
-const STUDENT_COLS = 'id, student_name, enrollment_no, status, entry_type, center_id, programme_id, session_id, semester_year, fee_collected, coupon_discount, coupon_code, course_coupon_discount, course_coupon_code, fee_sharing_pct, programs(program_name, duration, semester_year), centers(center_name, center_code)'
+const STUDENT_COLS = 'id, student_name, enrollment_no, status, entry_type, center_id, programme_id, session_id, semester_year, fee_collected, fee_held, coupon_discount, coupon_code, course_coupon_discount, course_coupon_code, fee_sharing_pct, programs(program_name, duration, semester_year), centers(center_name, center_code)'
 
 const isCourse = c => c?.coupon_type === 'course'
 
@@ -51,42 +56,60 @@ export async function previewLateCoupon(coupon, enrollment) {
     return { error: `This Course Coupon is for a different course than ${st.programs?.program_name || 'the student\'s'}.` }
   if (!course && Number(st.coupon_discount || 0) > 0)
     return { error: `${st.student_name} already has an Admission Coupon (${st.coupon_code || '—'}).` }
-  if (course && Number(st.course_coupon_discount || 0) > 0)
-    return { error: `${st.student_name} already has a Course Coupon (${st.course_coupon_code || '—'}).` }
+  // The Course Coupon this one takes the place of, if any.
+  const oldAmount = course ? Math.round(Number(st.course_coupon_discount) || 0) : 0
+  if (oldAmount > 0 && !st.course_coupon_code)
+    return { error: `${st.student_name} has a ₹${oldAmount} course discount with no coupon code on record, so it cannot be replaced.` }
+  const replaces = oldAmount > 0 ? { code: st.course_coupon_code, amount: oldAmount } : null
+  // How much more the student is discounted by; negative for a smaller coupon.
+  const gain = amount - oldAmount
 
   const before = await dues(st, {})
-  const after = await dues(st, course ? { course: amount } : { admission: amount })
+  const after = await dues(st, course ? { course: gain } : { admission: gain })
   const t = nextTerm(st)
   const perYear = t.unit === 'Year' ? 2 : 1
   const lastSem = Number(st.programs?.duration) || 1
   const nextSem = Math.min((t.current + 1) * perYear, lastSem)
-  const collected = Number(st.fee_collected) || 0
+  // Before approval the money is a hold. admin_apply_late_coupon only returns
+  // collected fees, so a hold counts here for a replacement alone.
+  const approved = st.status === 'Approved'
+  const collected = Number(approved || !replaces ? st.fee_collected : st.fee_held) || 0
   // The coupon first comes off what is still to be paid. Only what the centre
   // has paid beyond the WHOLE course's new fee is excess, and goes back.
   const over = due => Math.max(collected - due, 0)
   const beyondCourse = Math.max(over(after(lastSem)) - over(before(lastSem)), 0)
 
-  // What was charged EXTRA because the coupon was missing — it goes back now.
-  //   * Admission held half the entry semester's fee, less the coupons. With
-  //     this coupon the hold would have been smaller by the difference.
-  //   * Once any semester's fee has been collected in full (the Exam Section's
-  //     balance), the coupon's whole value was charged: every semester's due
-  //     is lower by exactly the coupon.
-  // Re-registration holds are a step between semesters and do not change.
-  const { sems } = await feeStatus(st, {})
-  const entrySem = /lateral/i.test(st.entry_type || '') ? Math.min(3, lastSem) : 1
-  const entryFee = sems.find(x => x.sem === entrySem)?.cumFee ?? 0
-  const cd = Number(st.coupon_discount || 0), ccd = Number(st.course_coupon_discount || 0)
-  const holdBefore = holdAmount(entryFee, cd, ccd)
-  const holdAfter = course ? holdAmount(entryFee, cd, ccd + amount) : holdAmount(entryFee, cd + amount, ccd)
-  const semSettled = collected > 0 && collected + 1 >= before(entrySem)
-  const extraCharged = semSettled ? amount : Math.max(holdBefore - holdAfter, 0)
-  const refund = Math.min(amount, collected, Math.max(extraCharged, beyondCourse))
+  // What was charged EXTRA because this coupon was missing — it goes back now.
+  // Read from what was actually taken (the fee ledger), not re-derived: the
+  // admission hold covers every semester due by then, which for an old session
+  // is more than the first one.
+  //   * Once the Exam Section has collected a semester's balance, the student
+  //     has paid that semester's fee less the coupons exactly, so the whole
+  //     difference was charged.
+  //   * Until then only the admission hold felt it: half the fee after the
+  //     Course Coupon, less the Admission Coupon. A Course Coupon therefore
+  //     changes it by half its value, an Admission Coupon by all of it.
+  // Re-registration takes a step between semesters and does not change. Ph.D
+  // is paid document by document, so only beyondCourse applies there.
+  const ledger = (await fetchFeeLedger([st.id]))?.[st.id] || []
+  const net = (...kinds) => ledger.filter(l => kinds.includes(l.kind)).reduce((sum, l) => sum + Number(l.amount || 0), 0)
+  // Money from before the ledger existed cannot be told apart — then judge by
+  // whether the current term is paid up.
+  const unknown = approved && (!ledger.length || net('opening') > 0)
+  const settled = approved && (net('exam_balance', 'admit_card_refund') > 0
+    || (unknown && collected > 0 && collected + 1 >= before(Math.min(t.current * perYear, lastSem))))
+  const holdPaid = approved && !unknown ? Math.max(net('admission', 'coupon_refund'), 0) : collected
+  const extraCharged = isPhdProgram(st.programs?.program_name) ? 0
+    : settled ? gain
+    : Math.min(course ? Math.floor(gain / 2) : gain, holdPaid)
+  const refund = Math.max(Math.min(gain, collected, Math.max(extraCharged, beyondCourse)), 0)
   const left = collected - refund
 
   return {
     student: st,
     amount,
+    replaces,
+    held: !approved && !!replaces,
     refund,
     collected,
     term: t,
@@ -98,6 +121,14 @@ export async function previewLateCoupon(coupon, enrollment) {
 }
 
 export async function applyLateCoupon(coupon, preview) {
+  if (preview.replaces) {
+    return supabase.rpc('admin_replace_course_coupon', {
+      p_student: preview.student.id,
+      p_coupon: coupon.id,
+      p_old_code: preview.replaces.code,
+      p_refund: preview.refund,
+    })
+  }
   const { data, error } = await supabase.rpc('admin_apply_late_coupon', {
     p_student: preview.student.id,
     p_coupon: coupon.id,

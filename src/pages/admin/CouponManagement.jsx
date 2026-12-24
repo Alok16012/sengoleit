@@ -110,10 +110,14 @@ export default function CouponManagement() {
     setApplyBusy(false)
     if (error) { alert('Could not apply: ' + error.message); return }
     const now = new Date().toISOString()
-    setCoupons(prev => prev.map(x => x.id === applyFor.id ? { ...x, is_used: true, used_at: now } : x))
+    // A replaced coupon is free again.
+    const freed = p.replaces ? String(p.replaces.code).toUpperCase() : null
+    const isFreed = x => freed && x.coupon_type === 'course' && String(x.coupon_code || '').toUpperCase() === freed
+    setCoupons(prev => prev.map(x => x.id === applyFor.id ? { ...x, is_used: true, used_at: now }
+      : isFreed(x) ? { ...x, is_used: false, used_at: null, application_id: null } : x))
     setUsedBy(prev => ({ ...prev, [couponKey(applyFor)]: { name: p.student.student_name, enrollment: p.student.enrollment_no } }))
     const refund = Number(data?.refund || 0)
-    alert(`Coupon applied to ${p.student.student_name}.` + (refund > 0 ? ` ₹${refund.toLocaleString('en-IN')} returned to the centre wallet.` : ''))
+    alert(`Coupon applied to ${p.student.student_name}.` + (freed ? ` Old coupon ${freed} is unused again.` : '') + (refund > 0 ? ` ₹${refund.toLocaleString('en-IN')} returned to the centre wallet.` : ''))
     closeApply()
   }
   const applyBtn = c => may('coupons.apply') && (
@@ -989,7 +993,15 @@ export default function CouponManagement() {
                     <p className="font-bold text-gray-900">{p.student.student_name}</p>
                     <p className="text-xs text-gray-500">{p.student.enrollment_no || '—'} · {p.student.programs?.program_name || '—'} · {p.term.currentLabel}</p>
                   </div>
-                  <div className="flex justify-between"><span className="text-gray-500">Fee collected so far</span><span className="font-semibold">{rs(p.collected)}</span></div>
+                  {p.replaces && (
+                    <div className="rounded-lg bg-amber-50 text-amber-800 px-3 py-2 text-xs">
+                      Replaces Course Coupon <b className="font-mono">{p.replaces.code}</b> ({rs(p.replaces.amount)}) — it becomes Unused again.
+                      {p.amount < p.replaces.amount && (
+                        <p className="mt-1 font-bold text-red-700">The new coupon is smaller: the centre will owe {rs(p.replaces.amount - p.amount)} more for this student.</p>
+                      )}
+                    </div>
+                  )}
+                  <div className="flex justify-between"><span className="text-gray-500">{p.held ? 'Fee held so far' : 'Fee collected so far'}</span><span className="font-semibold">{rs(p.collected)}</span></div>
                   {p.nextDueBefore != null && (
                     <div className="flex justify-between"><span className="text-gray-500">Due for {p.term.nextLabel}</span>
                       <span className="font-semibold"><s className="text-gray-400 mr-2">{rs(p.nextDueBefore)}</s>{rs(p.nextDueAfter)}</span></div>
@@ -1004,7 +1016,7 @@ export default function CouponManagement() {
             })()}
             <div className="flex gap-3">
               <Button onClick={confirmApply} disabled={applyBusy || !applyPreview?.student} className="flex-1 justify-center">
-                {applyBusy && applyPreview ? 'Applying...' : 'Apply Coupon'}
+                {applyBusy && applyPreview ? 'Applying...' : applyPreview?.replaces ? 'Replace Coupon' : 'Apply Coupon'}
               </Button>
               <Button variant="outline" onClick={closeApply} className="flex-1 justify-center">Cancel</Button>
             </div>
