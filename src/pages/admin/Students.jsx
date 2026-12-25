@@ -608,14 +608,11 @@ export default function Students() {
   })
   const onRR = !lookup && statusFilter === 'RR'
   const rrOf = lookup ? {} : Object.fromEntries(inScope.map(s => [s.id, rrTabOf(s)]))
-  // A finished student leaves Approved for Course Complete. The saved status
-  // stays Approved: fees, exams and certificates go by it.
-  const statusOf = s => (courseComplete(s, reRegGate?.results) ? 'Course Complete' : s.status || 'Pending')
   // Whether a student belongs under a tab — one test for the list and its count.
-  // A login without the Course Complete tab keeps them in Approved, or it could
-  // not find them at all.
+  // A finished student is in Approved as well as Course Complete.
   const inTab = (s, tab) => (tab === 'RR' ? !!rrOf[s.id]
-    : tab === 'All' || (tab === 'Approved' && !statusTabs.includes('Course Complete') ? s.status : statusOf(s)) === tab)
+    : tab === 'Course Complete' ? courseComplete(s, reRegGate?.results)
+    : tab === 'All' || s.status === tab)
   const filtered = inScope.filter(s => {
     if (lookup) return view === 'all' || inTab(s, view)
     return onRR ? rrOf[s.id] === rrTab : inTab(s, statusFilter)
@@ -734,7 +731,7 @@ export default function Students() {
     { header: 'Entry', value: s => s.entry_type || '' },
     { header: 'Entered On', value: s => (s.created_at ? formatDate(s.created_at) : '') },
     { header: 'Form Date', value: s => (s.date_of_submission ? formatDate(s.date_of_submission) : '') },
-    { header: 'Status', value: statusOf },
+    { header: 'Status', value: s => s.status || '' },
     { header: 'Courier', value: s => courierLabel(courier?.[s.id]) },
     { header: 'Re-Registration', value: s => (reReg?.[s.id] ? `${reReg[s.id].from_term} → ${reReg[s.id].to_term} · ${reReg[s.id].status}` : '') },
   ]
@@ -979,7 +976,7 @@ export default function Students() {
       </div>
       )}
 
-      <StudentExportModal isOpen={exportOpen} onClose={() => setExportOpen(false)} students={filtered.map(s => ({ ...s, shown_status: statusOf(s) }))} meta={exportMeta()} />
+      <StudentExportModal isOpen={exportOpen} onClose={() => setExportOpen(false)} students={filtered} meta={exportMeta()} />
 
       {!loading && canTick && filtered.length > 0 && (centerFilter !== 'all' || tickedList.length > 0) && (() => {
         const cName = centerFilter === 'all' ? 'All centers' : centerList.find(c => c.id === centerFilter)?.center_name || 'this centre'
@@ -1231,7 +1228,7 @@ export default function Students() {
                         {shortTerm(rr.from_term)} → {shortTerm(rr.to_term)}{rr.status === 'Rejected' ? ' · Rejected' : ''}
                       </span>
                     )
-                  })() : <Badge status={statusOf(s).toLowerCase()}>{statusOf(s)}</Badge>}
+                  })() : <Badge status={s.status?.toLowerCase()}>{s.status || 'Pending'}</Badge>}
                 </Td>
                 <Td>
                   {/* Documents (and, for a Marksheet, which semesters) that have

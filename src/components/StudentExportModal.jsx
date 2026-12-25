@@ -53,7 +53,7 @@ const FIELDS = [
   ['Admission', 'center', 'Center', { value: s => s.centers?.center_name || '' }],
   ['Admission', 'center_code', 'Center Code', { value: s => s.centers?.center_code || '' }],
   ['Admission', 'entry_type', 'Entry', txt('entry_type')],
-  ['Admission', 'status', 'Status', { value: s => s.shown_status || s.status || '' }],
+  ['Admission', 'status', 'Status', txt('status')],
   ['Admission', 'created_at', 'Entered On', { value: s => (s.created_at ? formatDate(s.created_at) : '') }],
 ].map(([group, key, header, read]) => ({ group, key, header, ...read }))
 
