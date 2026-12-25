@@ -272,15 +272,16 @@ function studentPreVerifiedChecks(correctionFields) {
 // Finds `q` in any of the values, ignoring case.
 const hit = (q, ...vals) => vals.some(v => String(v || '').toLowerCase().includes(q))
 
-// Who verified the documents, with the date under the name. Verifications made
-// before names were recorded (add_doc_verified_by.sql) show what is known.
+// Verifications made before names were recorded (add_doc_verified_by.sql) carry
+// a date only; those read Admin.
+const verifierOf = row => row.doc_verified_by || (row.doc_verified_at ? 'Admin' : '')
+
+// Who verified the documents, with the date under the name.
 function VerifiedBy({ row }) {
-  if (!row.doc_verified_by && !row.doc_verified_at) return <span className="text-gray-300">—</span>
+  if (!verifierOf(row)) return <span className="text-gray-300">—</span>
   return (
     <>
-      {row.doc_verified_by
-        ? <p className="text-xs font-bold text-blue-700">{row.doc_verified_by}</p>
-        : <p className="text-[11px] text-gray-400 whitespace-nowrap">Name not recorded</p>}
+      <p className="text-xs font-bold text-blue-700">{verifierOf(row)}</p>
       {row.doc_verified_at && <p className="text-xs text-gray-400 mt-0.5 whitespace-nowrap">{formatDate(row.doc_verified_at)}</p>}
     </>
   )
@@ -636,9 +637,9 @@ export default function DocumentDepartment() {
   const pendingBaseCount = baseCenters.filter(isPending).length
   const q = search.trim().toLowerCase()
   const filteredCenters = baseCenters.filter(c => centerMatchesFilter(c, centerStatusFilter)
-    && (!q || hit(q, c.center_name, c.center_code, c.application_no, c.email, c.phone, c.contact_person, c.contact_mobile, c.super_center_name, c.city, c.states?.state_name, c.doc_verified_by)))
+    && (!q || hit(q, c.center_name, c.center_code, c.application_no, c.email, c.phone, c.contact_person, c.contact_mobile, c.super_center_name, c.city, c.states?.state_name, verifierOf(c))))
   const shownStudents = q
-    ? students.filter(s => hit(q, s.student_name, s.mobile_no, s.admission_number, s.enrollment_no, s.programs?.program_name, s.academic_sessions?.session_name, s.centers?.center_name, s.centers?.center_code, s.doc_verified_by))
+    ? students.filter(s => hit(q, s.student_name, s.mobile_no, s.admission_number, s.enrollment_no, s.programs?.program_name, s.academic_sessions?.session_name, s.centers?.center_name, s.centers?.center_code, verifierOf(s)))
     : students
 
   return (
