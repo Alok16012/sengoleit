@@ -16,6 +16,7 @@ import { exportCsv, exportPdf } from '../../utils/exportTable'
 import { matchesSearch } from '../../utils/studentSearch'
 import { generateAllDocumentsPDF } from '../../utils/generateAllDocumentsPDF'
 import ReRegistrationModal from '../../components/ReRegistrationModal'
+import { coursePeriod } from '../../utils/courseDuration'
 import { fetchReRegistrations, nextTerm, reRegState, reRegBlocker, courseComplete } from '../../utils/reRegistration'
 import { fetchExamEndDates } from '../../utils/examSettings'
 import { fetchCourierSems } from '../../utils/courierSems'
@@ -467,8 +468,8 @@ export default function Students() {
   // Programme, session and centre attached by id — for the no-joins fallback.
   async function attachLookups(rows) {
     const [pr, se, ce] = await Promise.all([
-      supabase.from('programs').select('id, program_name, duration, semester_year'),
-      supabase.from('academic_sessions').select('id, session_name'),
+      supabase.from('programs').select('id, program_name, duration, complete_duration, semester_year'),
+      supabase.from('academic_sessions').select('id, session_name, start_date'),
       supabase.from('centers').select('id, center_name, center_code, super_center_id'),
     ])
     const byId = list => Object.fromEntries((list || []).map(x => [x.id, x]))
@@ -483,11 +484,11 @@ export default function Students() {
 
   async function fetchData() {
     setLoading(true)
-    const FULL = 'id, student_name, fathers_name, photo_url, tc_url, migration_url, signature_url, aadhar_url, aadhar_back_url, declaration_url, tenth_marksheet_url, twelfth_marksheet_url, enrollment_no, registration_no, admission_number, mobile_no, gender, date_of_birth, status, date_of_submission, date_of_admission, created_at, entry_type, semester_year, fee_collected, fee_held, coupon_discount, course_coupon_discount, fee_sharing_pct, is_hidden, center_id, programme_id, session_id, exam_forwarded_at, admit_card_released_at, exam_result_status, exam_result_obtained_marks, exam_result_total_marks, exam_result_marksheet_url, exam_result_declared_at, exam_result_remarks, programs(program_name, duration, semester_year), academic_sessions(session_name), centers(center_name, center_code, super_center_id)'
+    const FULL = 'id, student_name, fathers_name, photo_url, tc_url, migration_url, signature_url, aadhar_url, aadhar_back_url, declaration_url, tenth_marksheet_url, twelfth_marksheet_url, enrollment_no, registration_no, admission_number, mobile_no, gender, date_of_birth, status, date_of_submission, date_of_admission, created_at, entry_type, semester_year, fee_collected, fee_held, coupon_discount, course_coupon_discount, fee_sharing_pct, is_hidden, center_id, programme_id, session_id, exam_forwarded_at, admit_card_released_at, exam_result_status, exam_result_obtained_marks, exam_result_total_marks, exam_result_marksheet_url, exam_result_declared_at, exam_result_remarks, programs(program_name, duration, complete_duration, semester_year), academic_sessions(session_name, start_date), centers(center_name, center_code, super_center_id)'
     // Fallback for DBs where the exam-result / admit-card columns are not yet
     // created (run_all_migrations.sql not applied) — students still list; only
     // the admit-card / result actions stay inactive.
-    const MIN = 'id, student_name, fathers_name, photo_url, tc_url, migration_url, signature_url, aadhar_url, aadhar_back_url, declaration_url, tenth_marksheet_url, twelfth_marksheet_url, enrollment_no, registration_no, admission_number, mobile_no, gender, date_of_birth, status, date_of_submission, date_of_admission, created_at, entry_type, semester_year, fee_collected, fee_held, coupon_discount, course_coupon_discount, fee_sharing_pct, is_hidden, center_id, programme_id, session_id, exam_forwarded_at, programs(program_name, duration, semester_year), academic_sessions(session_name), centers(center_name, center_code, super_center_id)'
+    const MIN = 'id, student_name, fathers_name, photo_url, tc_url, migration_url, signature_url, aadhar_url, aadhar_back_url, declaration_url, tenth_marksheet_url, twelfth_marksheet_url, enrollment_no, registration_no, admission_number, mobile_no, gender, date_of_birth, status, date_of_submission, date_of_admission, created_at, entry_type, semester_year, fee_collected, fee_held, coupon_discount, course_coupon_discount, fee_sharing_pct, is_hidden, center_id, programme_id, session_id, exam_forwarded_at, programs(program_name, duration, complete_duration, semester_year), academic_sessions(session_name, start_date), centers(center_name, center_code, super_center_id)'
 
     // Last resort: no embedded joins at all. Programme / session / centre are
     // looked up separately and attached, so a join PostgREST refuses (an
@@ -606,13 +607,23 @@ export default function Students() {
     return matchesSearch(s, search)
   })
   const onRR = !lookup && statusFilter === 'RR'
-  const rrOf = onRR ? Object.fromEntries(inScope.map(s => [s.id, rrTabOf(s)])) : {}
+  const rrOf = lookup ? {} : Object.fromEntries(inScope.map(s => [s.id, rrTabOf(s)]))
+  // A finished student leaves Approved for Course Complete. The saved status
+  // stays Approved: fees, exams and certificates go by it.
+  const statusOf = s => (courseComplete(s, reRegGate?.results) ? 'Course Complete' : s.status || 'Pending')
+  // Whether a student belongs under a tab — one test for the list and its count.
+  // A login without the Course Complete tab keeps them in Approved, or it could
+  // not find them at all.
+  const inTab = (s, tab) => (tab === 'RR' ? !!rrOf[s.id]
+    : tab === 'All' || (tab === 'Approved' && !statusTabs.includes('Course Complete') ? s.status : statusOf(s)) === tab)
   const filtered = inScope.filter(s => {
-    if (lookup && view !== 'Course Complete') return view === 'all' || s.status === view
-    if (onRR) return rrOf[s.id] === rrTab
-    if (lookup || statusFilter === 'Course Complete') return courseComplete(s, reRegGate?.results)
-    return statusFilter === 'All' || s.status === statusFilter
+    if (lookup) return view === 'all' || inTab(s, view)
+    return onRR ? rrOf[s.id] === rrTab : inTab(s, statusFilter)
   })
+  // The number on each tab, within the filters and search above it. None where
+  // what the tab is worked out from could not be read.
+  const tabCount = tab => (loading || (tab === 'RR' && !reReg) || (tab === 'Course Complete' && !reRegGate)
+    ? null : inScope.filter(s => inTab(s, tab)).length)
 
   // Ticks count only for students on screen: one ticked and then filtered out
   // must not be activated or deactivated unseen.
@@ -719,10 +730,11 @@ export default function Students() {
     { header: 'Program', value: s => s.programs?.program_name || '' },
     { header: 'Center', value: s => s.centers?.center_name || '' },
     { header: 'Session', value: s => s.academic_sessions?.session_name || '' },
+    { header: 'Course Duration', value: coursePeriod },
     { header: 'Entry', value: s => s.entry_type || '' },
     { header: 'Entered On', value: s => (s.created_at ? formatDate(s.created_at) : '') },
     { header: 'Form Date', value: s => (s.date_of_submission ? formatDate(s.date_of_submission) : '') },
-    { header: 'Status', value: s => s.status || '' },
+    { header: 'Status', value: statusOf },
     { header: 'Courier', value: s => courierLabel(courier?.[s.id]) },
     { header: 'Re-Registration', value: s => (reReg?.[s.id] ? `${reReg[s.id].from_term} → ${reReg[s.id].to_term} · ${reReg[s.id].status}` : '') },
   ]
@@ -896,19 +908,28 @@ export default function Students() {
       {!searchOnly && (
       <div className="flex flex-wrap gap-3 mb-4">
         <div className="flex gap-1.5 flex-wrap">
-          {statusTabs.map(s => (
+          {statusTabs.map(s => {
+            const n = tabCount(s)
+            // While searching, the tabs that hold a match stand out.
+            const found = search.trim() && s !== 'All' && n > 0 && statusFilter !== s
+            return (
             <button
               key={s}
               onClick={() => setStatusFilter(s)}
-              className={`px-3 py-2 rounded-xl text-xs font-semibold transition-all ${
+              className={`px-3 py-2 rounded-xl text-xs font-semibold transition-all inline-flex items-center gap-1.5 ${
                 statusFilter === s
                   ? 'bg-[#933d18] text-white shadow-sm'
+                  : found ? 'bg-amber-50 border border-amber-400 text-amber-800 ring-2 ring-amber-200'
                   : 'bg-white border border-gray-200 text-gray-500 hover:border-[#933d18]/40 hover:text-[#933d18]'
               }`}
             >
               {s}
+              {n !== null && (
+                <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${statusFilter === s ? 'bg-white/20 text-white' : found ? 'bg-amber-400 text-white' : 'bg-gray-100 text-gray-500'}`}>{n}</span>
+              )}
             </button>
-          ))}
+            )
+          })}
           {!lookup && (
           <button
             onClick={() => setShowHidden(v => !v)}
@@ -958,7 +979,7 @@ export default function Students() {
       </div>
       )}
 
-      <StudentExportModal isOpen={exportOpen} onClose={() => setExportOpen(false)} students={filtered} meta={exportMeta()} />
+      <StudentExportModal isOpen={exportOpen} onClose={() => setExportOpen(false)} students={filtered.map(s => ({ ...s, shown_status: statusOf(s) }))} meta={exportMeta()} />
 
       {!loading && canTick && filtered.length > 0 && (centerFilter !== 'all' || tickedList.length > 0) && (() => {
         const cName = centerFilter === 'all' ? 'All centers' : centerList.find(c => c.id === centerFilter)?.center_name || 'this centre'
@@ -1137,6 +1158,7 @@ export default function Students() {
               <Th>Program</Th>
               {!lookup && <Th>Center</Th>}
               <Th>Session</Th>
+              <Th>Course Duration</Th>
               <Th>Mobile</Th>
               <Th>Entry</Th>
               {!lookup && <Th>Entered On</Th>}
@@ -1147,7 +1169,7 @@ export default function Students() {
           </Thead>
           <Tbody>
             {filtered.length === 0 ? (
-              <Tr><Td colSpan={13} className="text-center text-gray-400 py-12">
+              <Tr><Td colSpan={14} className="text-center text-gray-400 py-12">
                 {lookupReady ? 'No students found' : 'Search by at least two of: student name, father name, date of birth, enrollment no.'}
               </Td></Tr>
             ) : filtered.map((s, i) => (
@@ -1179,6 +1201,10 @@ export default function Students() {
                 <Td className="text-gray-500 text-xs min-w-[160px] whitespace-normal break-words">{s.programs?.program_name || '—'}</Td>
                 {!lookup && <Td className="text-gray-500 text-xs">{s.centers?.center_name || '—'}</Td>}
                 <Td className="text-gray-500 text-xs">{s.academic_sessions?.session_name || '—'}</Td>
+                <Td className="text-gray-500 text-xs">
+                  {/* One month per line, so the column stays narrow. */}
+                  {coursePeriod(s).split(' - ').map((m, k) => <span key={k} className="block whitespace-nowrap">{k ? `- ${m}` : m || '—'}</span>)}
+                </Td>
                 <Td className="text-gray-500">{s.mobile_no || '—'}</Td>
                 <Td className="text-gray-500 text-xs">{s.entry_type || '—'}</Td>
                 {!lookup && (
@@ -1205,7 +1231,7 @@ export default function Students() {
                         {shortTerm(rr.from_term)} → {shortTerm(rr.to_term)}{rr.status === 'Rejected' ? ' · Rejected' : ''}
                       </span>
                     )
-                  })() : <Badge status={s.status?.toLowerCase()}>{s.status || 'Pending'}</Badge>}
+                  })() : <Badge status={statusOf(s).toLowerCase()}>{statusOf(s)}</Badge>}
                 </Td>
                 <Td>
                   {/* Documents (and, for a Marksheet, which semesters) that have
