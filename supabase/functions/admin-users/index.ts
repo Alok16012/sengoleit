@@ -4,8 +4,9 @@
 // be in the browser — so the app asks this function, and it checks first that
 // the caller is the admin or holds the 'users.manage' permission.
 //
-// It only ever touches staff logins (profiles.role = 'staff'): never the
-// admin, a centre or a student.
+// The staff actions only ever touch staff logins (profiles.role = 'staff'), and
+// the master_ actions only Master Center logins (a row in master_centers):
+// never the admin, a centre or a student.
 //
 // Called from the app via supabase.functions.invoke('admin-users', { body: { action, ... } })
 //   create        { email, password, full_name, app_role_id }
@@ -13,6 +14,12 @@
 //   set_active    { user_id, active }
 //   update        { user_id, email, full_name }
 //   delete        { user_id }
+// Master Center logins — need 'master_centers.manage' instead (add_master_centers.sql):
+//   master_create        { name, email, phone, password }
+//   master_update        { id, name, email, phone }
+//   master_set_password  { id, password }
+//   master_set_active    { id, active }
+//   master_delete        { id }
 // SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY are injected
 // automatically by Supabase.
 
@@ -50,18 +57,90 @@ Deno.serve(async (req) => {
     const asCaller = createClient(SUPABASE_URL, ANON_KEY, { global: { headers: { Authorization: authHeader } } })
     const { data: me } = await asCaller.auth.getUser()
     if (!me?.user) return json({ error: 'Sign in first.' }, 401)
-    const { data: allowed, error: permErr } = await asCaller.rpc('has_perm', { p_perm: 'users.manage' })
-    if (permErr) return json({ error: 'Could not check permission: ' + permErr.message }, 500)
-    if (allowed !== true) return json({ error: 'You are not allowed to manage users.' }, 403)
-
-    const admin = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } })
     const body = await req.json().catch(() => ({}))
     const action = String(body.action || '')
+    const isMaster = action.startsWith('master_')
+    const { data: allowed, error: permErr } = await asCaller.rpc('has_perm', { p_perm: isMaster ? 'master_centers.manage' : 'users.manage' })
+    if (permErr) return json({ error: 'Could not check permission: ' + permErr.message }, 500)
+    if (allowed !== true) return json({ error: isMaster ? 'You are not allowed to manage Master Centers.' : 'You are not allowed to manage users.' }, 403)
+
+    const admin = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } })
 
     // Only staff logins may be changed here.
     async function staffOnly(userId: string) {
       const { data: p } = await admin.from('profiles').select('role').eq('id', userId).maybeSingle()
       return p?.role === 'staff'
+    }
+
+    if (isMaster) {
+      const name = String(body.name || '').trim()
+      const email = String(body.email || '').trim().toLowerCase()
+      const phone = String(body.phone || '').trim() || null
+      const password = String(body.password || '')
+      if (action === 'master_create' || action === 'master_update') {
+        if (!name) return json({ error: 'Enter the name.' }, 400)
+        if (!EMAIL_RE.test(email)) return json({ error: 'Enter a valid e-mail.' }, 400)
+        // Centre rows are matched to logins by e-mail, so one e-mail cannot be both.
+        const { data: ctr } = await admin.from('centers').select('id').ilike('email', email).limit(1)
+        if (ctr?.length) return json({ error: 'This e-mail is a centre login. Use a different e-mail.' }, 400)
+      }
+      if ((action === 'master_create' || action === 'master_set_password') && password.length < 8) {
+        return json({ error: 'The password must be at least 8 characters.' }, 400)
+      }
+
+      if (action === 'master_create') {
+        const { data: created, error: cErr } = await admin.auth.admin.createUser({
+          email, password, email_confirm: true, user_metadata: { role: 'master_center', full_name: name },
+        })
+        if (cErr || !created?.user) return json({ error: /already/i.test(cErr?.message || '') ? 'This e-mail is already used by another login.' : cErr?.message || 'Could not create the login.' }, 400)
+        const uid = created.user.id
+        const { error: pErr } = await admin.from('profiles').upsert({ id: uid, role: 'master_center', full_name: name, is_active: true })
+        const { data: row, error: mErr } = pErr ? { data: null, error: pErr }
+          : await admin.from('master_centers').insert({ name, email, phone, user_id: uid }).select('id').single()
+        if (mErr || !row) {
+          await admin.from('profiles').delete().eq('id', uid)
+          await admin.auth.admin.deleteUser(uid)   // no half-made logins
+          return json({ error: 'Could not save the Master Center: ' + (mErr?.message || 'no row was saved') }, 500)
+        }
+        return json({ ok: true, id: row.id })
+      }
+
+      const { data: m } = await admin.from('master_centers').select('id, user_id').eq('id', String(body.id || '')).maybeSingle()
+      if (!m) return json({ error: 'Master Center not found.' }, 404)
+      if (!m.user_id && action !== 'master_delete') return json({ error: 'This Master Center has no login. Delete it and add it again.' }, 400)
+
+      if (action === 'master_update') {
+        const { error: uErr } = await admin.auth.admin.updateUserById(m.user_id, {
+          email, email_confirm: true, user_metadata: { role: 'master_center', full_name: name },
+        })
+        if (uErr) return json({ error: /already/i.test(uErr.message) ? 'This e-mail is already used by another login.' : uErr.message }, 400)
+        const { error: rErr } = await admin.from('master_centers').update({ name, email, phone }).eq('id', m.id)
+        if (rErr) return json({ error: rErr.message }, 500)
+        await admin.from('profiles').update({ full_name: name }).eq('id', m.user_id)
+        return json({ ok: true })
+      }
+      if (action === 'master_set_password') {
+        const { error } = await admin.auth.admin.updateUserById(m.user_id, { password })
+        return error ? json({ error: error.message }, 400) : json({ ok: true })
+      }
+      if (action === 'master_set_active') {
+        const active = body.active === true
+        const { error: bErr } = await admin.auth.admin.updateUserById(m.user_id, { ban_duration: active ? 'none' : '876000h' })
+        if (bErr) return json({ error: bErr.message }, 400)
+        const { error: rErr } = await admin.from('master_centers').update({ is_active: active }).eq('id', m.id)
+        return rErr ? json({ error: rErr.message }, 500) : json({ ok: true })
+      }
+      if (action === 'master_delete') {
+        const { error: rErr } = await admin.from('master_centers').delete().eq('id', m.id)
+        if (rErr) return json({ error: rErr.message }, 500)
+        if (m.user_id) {
+          await admin.from('profiles').delete().eq('id', m.user_id)
+          const { error: dErr } = await admin.auth.admin.deleteUser(m.user_id)
+          if (dErr) return json({ error: dErr.message }, 400)
+        }
+        return json({ ok: true })
+      }
+      return json({ error: 'Unknown action.' }, 400)
     }
 
     if (action === 'create') {

@@ -442,7 +442,7 @@ export default function ResearchDepartment() {
     })
   }, [])
   useEffect(() => {
-    supabase.from('academic_sessions').select('id, session_name, status').order('session_name', { ascending: false })
+    supabase.from('academic_sessions').select('id, session_name, status').order('start_date', { ascending: true, nullsFirst: false }).order('session_name')
       .then(({ data }) => setSessions((data || []).filter(s => (s.status || 'Active').toLowerCase() !== 'inactive')))
   }, [])
 

@@ -23,8 +23,9 @@ const adminLinks = [
   { to: '/admin/programs', icon: BookOpen, label: 'Programs' },
   { to: '/admin/boards', icon: ScrollText, label: 'Boards & Univ.' },
   { to: '/admin/schemes', icon: Award, label: 'Schemes' },
-  // One name for both kinds of centre; it opens to the two lists.
+  // Master Centers, the super centers under them, and their centers.
   { label: 'Master Center', icon: Network, children: [
+    { to: '/admin/master-centers', icon: Network, label: 'Master Centers' },
     { to: '/admin/super-centers', icon: Star, label: 'Super Centers' },
     { to: '/admin/centers', icon: Building2, label: 'Centers' },
   ] },
@@ -127,6 +128,15 @@ const centerNavGroups = [
   },
 ]
 
+const masterNavGroups = [
+  { items: [
+    { to: '/master/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
+    { to: '/master/super-centers', icon: Star, label: 'Super Centers' },
+    { to: '/master/centers', icon: Building2, label: 'Centers' },
+    { to: '/master/students', icon: Users, label: 'Students' },
+  ] },
+]
+
 // Document Verification login — the Document Dept page only.
 const docDeptNavGroups = [
   { items: [{ to: '/admin/document-department', icon: ShieldCheck, label: 'Document Dept.' }] },
@@ -166,6 +176,7 @@ export default function Sidebar() {
       .filter(l => (l.children ? l.children.length > 0 : staffMayOpen(l))) }] :
     role === 'super_center' ? superCenterNavGroups :
     role === 'center' ? centerNavGroups :
+    role === 'master_center' ? masterNavGroups :
     role === 'document_dept' ? docDeptNavGroups :
     studentNavGroups
 
@@ -188,6 +199,7 @@ export default function Sidebar() {
     role === 'admin' ? 'Administration' :
     role === 'super_center' ? 'Super Center Portal' :
     role === 'center' ? 'Center Portal' :
+    role === 'master_center' ? 'Master Center Portal' :
     role === 'document_dept' ? 'Document Verification' :
     role === 'staff' ? 'Staff' :
     'Student Portal'
@@ -203,10 +215,10 @@ export default function Sidebar() {
         </div>
         <div>
           <h1 className="text-base font-black text-gray-900 leading-tight truncate max-w-[160px]">
-            {role === 'super_center' || role === 'center' ? (centerName || 'My Portal') : 'Sengol'}
+            {role === 'super_center' || role === 'center' ? (centerName || 'My Portal') : role === 'master_center' ? (profile?.full_name || 'My Portal') : 'Sengol'}
           </h1>
           <span className="text-[10px] font-bold text-[#933d18] uppercase tracking-[0.2em]">
-            {role === 'super_center' ? 'Super Center' : role === 'center' ? 'Center' : 'University'}
+            {role === 'super_center' ? 'Super Center' : role === 'center' ? 'Center' : role === 'master_center' ? 'Master Center' : 'University'}
           </span>
         </div>
       </div>

@@ -225,7 +225,7 @@ export default function CourseFeeView() {
   // Load master dropdowns
   useEffect(() => {
     Promise.all([
-      supabase.from('academic_sessions').select('id, session_name').order('session_name', { ascending: false }),
+      supabase.from('academic_sessions').select('id, session_name').order('start_date', { ascending: true, nullsFirst: false }).order('session_name'),
       supabase.from('departments').select('id, name').order('name'),
       supabase.from('programme_types').select('id, programme_type_name').order('programme_type_name'),
       supabase.from('study_modes').select('id, mode_name').order('mode_name'),

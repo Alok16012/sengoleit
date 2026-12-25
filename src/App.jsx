@@ -12,6 +12,7 @@ import Universities from './pages/admin/Universities'
 import UniversityForm from './pages/admin/UniversityForm'
 import Programs from './pages/admin/Programs'
 import ProgramForm from './pages/admin/ProgramForm'
+import MasterCenters from './pages/admin/MasterCenters'
 import SuperCenters from './pages/admin/SuperCenters'
 import Centers from './pages/admin/Centers'
 import CenterForm from './pages/admin/CenterForm'
@@ -41,6 +42,9 @@ import MyCenters from './pages/super-center/MyCenters'
 import SubCenterForm from './pages/super-center/SubCenterForm'
 import SuperCenterStudents from './pages/super-center/SuperCenterStudents'
 import SuperCenterProfile from './pages/super-center/SuperCenterProfile'
+
+// Master Center portal
+import MasterPortal from './pages/master/MasterPortal'
 
 // Center portal
 import CenterDashboard from './pages/center/CenterDashboard'
@@ -97,6 +101,7 @@ function RoleRedirect() {
     </div>
   )
   if (profile?.role === 'super_center') return <Navigate to="/super-center/dashboard" replace />
+  if (profile?.role === 'master_center') return <Navigate to="/master/dashboard" replace />
   if (profile?.role === 'center') return <Navigate to="/center/dashboard" replace />
   if (profile?.role === 'student') return <Navigate to="/student/dashboard" replace />
   if (profile?.role === 'document_dept') return <Navigate to="/admin/document-department" replace />
@@ -152,6 +157,7 @@ export default function App() {
             <Route path="/admin/programs/new" element={<ProgramForm />} />
             <Route path="/admin/programs/edit/:id" element={<ProgramForm />} />
 
+            <Route path="/admin/master-centers" element={<MasterCenters />} />
             <Route path="/admin/super-centers" element={<SuperCenters />} />
             <Route path="/admin/super-centers/new" element={<CenterForm />} />
             <Route path="/admin/super-centers/edit/:id" element={<CenterForm />} />
@@ -190,6 +196,12 @@ export default function App() {
             <Route path="/admin/ebooks" element={<EBooks />} />
             <Route path="/admin/courier-details" element={<CourierDetails />} />
             <Route path="/admin/users" element={<UserManagement />} />
+
+            {/* Master Center portal */}
+            <Route path="/master/dashboard" element={<MasterPortal page="dashboard" />} />
+            <Route path="/master/super-centers" element={<MasterPortal page="supers" />} />
+            <Route path="/master/centers" element={<MasterPortal page="centers" />} />
+            <Route path="/master/students" element={<MasterPortal page="students" />} />
 
             {/* Super Center portal */}
             <Route path="/super-center/dashboard" element={<SuperCenterDashboard />} />

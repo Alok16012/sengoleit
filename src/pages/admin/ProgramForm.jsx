@@ -13,6 +13,9 @@ import { BookOpen, Settings, IndianRupee, FileText } from 'lucide-react'
 const fetchCodes = () => fetchAllRows(() => supabase.from('programs')
   .select('id, program_name, course_code, department_id').order('id'))
 
+// The Enrollment Code goes into every enrollment number (EN26MASSC0001).
+const ENROLL_MAX = 5
+
 const emptyForm = {
   program_name: '', course_code: '', enrollment_code: '', short_name: '',
   university_id: '', department_id: '', programme_type_id: '', mode_id: '', mode_of_study_id: '',
@@ -36,6 +39,7 @@ export default function ProgramForm() {
   const [autoCode, setAutoCode] = useState('')
   const [codes, setCodes] = useState([])
   const [savedCode, setSavedCode] = useState('')
+  const [savedEnroll, setSavedEnroll] = useState('')
   const isEdit = Boolean(id)
 
   useEffect(() => {
@@ -54,7 +58,7 @@ export default function ProgramForm() {
     })
     if (isEdit) {
       supabase.from('programs').select('*').eq('id', id).single()
-        .then(({ data }) => { if (data) { setForm(prev => ({ ...prev, ...data })); setSavedCode(data.course_code || '') } })
+        .then(({ data }) => { if (data) { setForm(prev => ({ ...prev, ...data })); setSavedCode(data.course_code || ''); setSavedEnroll(data.enrollment_code || '') } })
     }
     fetchCodes().then(({ data }) => setCodes(data || []))
   }, [id])
@@ -92,6 +96,12 @@ export default function ProgramForm() {
   }
 
   function validate() {
+    // A longer code saved before this limit is left alone until it is changed.
+    const enroll = (form.enrollment_code || '').trim()
+    if (enroll.length > ENROLL_MAX && enroll !== savedEnroll.trim()) {
+      alert(`Enrollment Code can have at most ${ENROLL_MAX} letters. "${enroll}" has ${enroll.length}.`)
+      return false
+    }
     if (form.course_code && form.enrollment_code && form.course_code === form.enrollment_code) {
       alert('Course Code and Enrollment Code cannot be the same value.')
       return false
@@ -136,22 +146,6 @@ export default function ProgramForm() {
 
       <form onSubmit={handleSubmit} className="space-y-5">
 
-        <FormSection title="Program Identity" icon={<BookOpen size={16} />}>
-          <div className="grid grid-cols-2 gap-4">
-            <Input label="Program Name *" placeholder="E.g. B.Tech in Computer Science" value={form.program_name} onChange={set('program_name')} required />
-            <Input label="Short Name" placeholder="E.g. B.Tech" value={form.short_name} onChange={set('short_name')} />
-          </div>
-          <div className="grid grid-cols-3 gap-4">
-            <Input label="Course Code" placeholder="E.g. SET101" value={form.course_code} onChange={set('course_code')}
-              hint={isEdit ? undefined : autoCode && form.course_code === autoCode
-                ? 'Next free code of this department'
-                : form.department_id && !autoCode ? 'This department has no codes yet — type the first one'
-                : 'Fills in when you choose the Department'} />
-            <Input label="Enrollment Code *" placeholder="E.g. PUCCC" value={form.enrollment_code} onChange={set('enrollment_code')} />
-            <Input label="Specialisation" placeholder="E.g. Computer Science" value={form.stream} onChange={set('stream')} />
-          </div>
-        </FormSection>
-
         <FormSection title="Classification" icon={<Settings size={16} />}>
           <div className="grid grid-cols-2 gap-4">
             <Select label="University" value={form.university_id} onChange={set('university_id')}>
@@ -182,6 +176,23 @@ export default function ProgramForm() {
               <option value="Active">Active</option>
               <option value="Inactive">Inactive</option>
             </Select>
+          </div>
+        </FormSection>
+
+        <FormSection title="Program Identity" icon={<BookOpen size={16} />}>
+          <div className="grid grid-cols-2 gap-4">
+            <Input label="Program Name *" placeholder="E.g. B.Tech in Computer Science" value={form.program_name} onChange={set('program_name')} required />
+            <Input label="Short Name" placeholder="E.g. B.Tech" value={form.short_name} onChange={set('short_name')} />
+          </div>
+          <div className="grid grid-cols-3 gap-4">
+            <Input label="Course Code" placeholder="E.g. SET101" value={form.course_code} onChange={set('course_code')}
+              hint={isEdit ? undefined : autoCode && form.course_code === autoCode
+                ? 'Next free code of this department'
+                : form.department_id && !autoCode ? 'This department has no codes yet — type the first one'
+                : 'Fills in when you choose the Department'} />
+            <Input label="Enrollment Code *" placeholder="E.g. PUCCC" value={form.enrollment_code} onChange={set('enrollment_code')} maxLength={ENROLL_MAX}
+              hint={`At most ${ENROLL_MAX} letters`} />
+            <Input label="Specialisation" placeholder="E.g. Computer Science" value={form.stream} onChange={set('stream')} />
           </div>
         </FormSection>
 

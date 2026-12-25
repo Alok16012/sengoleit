@@ -120,7 +120,7 @@ export default function CenterCourses() {
       .then(({ data }) => setDepartments(data || []))
     supabase.from('programme_types').select('id, programme_type_name').order('programme_type_name')
       .then(({ data }) => setProgTypes(data || []))
-    supabase.from('academic_sessions').select('id, session_name').or('status.eq.Active,status.is.null').order('session_name', { ascending: false })
+    supabase.from('academic_sessions').select('id, session_name').or('status.eq.Active,status.is.null').order('start_date', { ascending: true, nullsFirst: false }).order('session_name')
       .then(({ data }) => setSessions(data || []))
     loadCounts()
   }, [])
@@ -238,6 +238,7 @@ export default function CenterCourses() {
   // One row per course: bundle all of a program's sessions together so the same
   // course isn't repeated once per session. Sessions are shown comma-separated
   // on a single line, and one button acts on the whole bundle.
+  const sessionAt = (s) => { const i = sessions.findIndex(x => x.id === s.session_id); return i < 0 ? sessions.length : i }
   const groupByProgram = (rows) => Object.values(
     rows.reduce((acc, s) => {
       const key = s.program_id || s.id
@@ -246,7 +247,7 @@ export default function CenterCourses() {
       return acc
     }, {})
   )
-    .map(g => ({ ...g, items: g.items.slice().sort((a, b) => (a.academic_sessions?.session_name || '').localeCompare(b.academic_sessions?.session_name || '')) }))
+    .map(g => ({ ...g, items: g.items.slice().sort((a, b) => sessionAt(a) - sessionAt(b) || (a.academic_sessions?.session_name || '').localeCompare(b.academic_sessions?.session_name || '')) }))
     .sort((a, b) => a.program_name.localeCompare(b.program_name))
 
   const visibleRows = structs.filter(s => (subTab === 'approved' ? !!allot[s.id] : !allot[s.id]) && matchesFilters(s))

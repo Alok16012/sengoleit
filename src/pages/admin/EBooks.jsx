@@ -34,7 +34,7 @@ export default function EBooks() {
     const [eb, pr, se] = await Promise.all([
       supabase.from('ebooks').select('*, programs(program_name), academic_sessions(session_name)').order('created_at', { ascending: false }),
       supabase.from('programs').select('id, program_name').order('program_name'),
-      supabase.from('academic_sessions').select('id, session_name, status').order('session_name', { ascending: false }),
+      supabase.from('academic_sessions').select('id, session_name, status').order('start_date', { ascending: true, nullsFirst: false }).order('session_name'),
     ])
     if (eb.error) setNeedsSql(true)
     setRows(eb.data || [])

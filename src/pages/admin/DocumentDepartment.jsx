@@ -8,7 +8,7 @@ import Badge from '../../components/ui/Badge'
 import Button from '../../components/ui/Button'
 import Modal from '../../components/ui/Modal'
 import VerifyRow from '../../components/ui/VerifyRow'
-import { CheckCircle, XCircle, Download, Eye, ExternalLink, PauseCircle } from 'lucide-react'
+import { CheckCircle, XCircle, Download, Eye, ExternalLink, PauseCircle, Search } from 'lucide-react'
 
 import { generateStudentPDF } from '../../utils/generateStudentPDF'
 import { resolveStudentDocUrls } from '../../utils/resolveStudentDocs'
@@ -269,6 +269,33 @@ function studentPreVerifiedChecks(correctionFields) {
 }
 
 
+// Finds `q` in any of the values, ignoring case.
+const hit = (q, ...vals) => vals.some(v => String(v || '').toLowerCase().includes(q))
+
+// Who verified the documents, with the date under the name. Verifications made
+// before names were recorded (add_doc_verified_by.sql) show what is known.
+function VerifiedBy({ row }) {
+  if (!row.doc_verified_by && !row.doc_verified_at) return <span className="text-gray-300">—</span>
+  return (
+    <>
+      {row.doc_verified_by
+        ? <p className="text-xs font-bold text-blue-700">{row.doc_verified_by}</p>
+        : <p className="text-[11px] text-gray-400 whitespace-nowrap">Name not recorded</p>}
+      {row.doc_verified_at && <p className="text-xs text-gray-400 mt-0.5 whitespace-nowrap">{formatDate(row.doc_verified_at)}</p>}
+    </>
+  )
+}
+
+function SearchBox({ value, onChange, placeholder }) {
+  return (
+    <div className="relative flex-1 min-w-[220px] max-w-sm">
+      <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+      <input value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder}
+        className="w-full pl-9 pr-4 py-2.5 bg-white border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-[#933d18]" />
+    </div>
+  )
+}
+
 // The Document Verification login works the queue only — Pending, Hold and
 // Rejected. What it has passed on (Approved / Forwarded) is the admin's view.
 const DOC_DEPT_HIDDEN = ['Approved', 'Forwarded']
@@ -296,6 +323,7 @@ export default function DocumentDepartment() {
   const centerTabs = CENTER_STATUS_FILTERS.filter(statusAllowed)
   const mainTabs = MAIN_TABS.filter(t => !mainTabsChosen || tabTicked(t.key))
   const [mainTab, setMainTab] = useState(() => mainTabs[0]?.key || 'students')
+  const [search, setSearch] = useState('')   // the open section's search box
   const [students, setStudents] = useState([])
   const [loading, setLoading] = useState(true)
   const [statusFilter, setStatusFilter] = useState(() => studentTabs[0] || 'Pending')
@@ -462,7 +490,7 @@ export default function DocumentDepartment() {
     setLoading(true)
     const query = supabase
       .from('students')
-      .select('id, student_name, mobile_no, gender, status, remarks, admission_number, enrollment_no, submitted_by, created_at, doc_verified_at, forwarded_at, fee_held, programs(program_name, programme_types(programme_type_name)), academic_sessions(session_name), centers(id, center_name, center_code, virtual_balance)')
+      .select('id, student_name, mobile_no, gender, status, remarks, admission_number, enrollment_no, created_at, doc_verified_at, doc_verified_by, forwarded_at, fee_held, programs(program_name, programme_types(programme_type_name)), academic_sessions(session_name), centers(id, center_name, center_code, virtual_balance)')
       .order('created_at', { ascending: false })
 
     let q = query
@@ -606,7 +634,12 @@ export default function DocumentDepartment() {
   const pendingCenterCount = centerRows.filter(isPending).length
   const pendingSuperCenterCount = superCenterRows.filter(isPending).length
   const pendingBaseCount = baseCenters.filter(isPending).length
-  const filteredCenters = baseCenters.filter(c => centerMatchesFilter(c, centerStatusFilter))
+  const q = search.trim().toLowerCase()
+  const filteredCenters = baseCenters.filter(c => centerMatchesFilter(c, centerStatusFilter)
+    && (!q || hit(q, c.center_name, c.center_code, c.application_no, c.email, c.phone, c.contact_person, c.contact_mobile, c.super_center_name, c.city, c.states?.state_name, c.doc_verified_by)))
+  const shownStudents = q
+    ? students.filter(s => hit(q, s.student_name, s.mobile_no, s.admission_number, s.enrollment_no, s.programs?.program_name, s.academic_sessions?.session_name, s.centers?.center_name, s.centers?.center_code, s.doc_verified_by))
+    : students
 
   return (
     <div className="p-6">
@@ -615,7 +648,7 @@ export default function DocumentDepartment() {
       {/* Main tab switcher */}
       <div className="flex gap-1 mb-4 bg-gray-100 p-1 rounded-xl w-fit">
         {mainTabs.map(t => (
-          <button key={t.key} onClick={() => setMainTab(t.key)}
+          <button key={t.key} onClick={() => { setMainTab(t.key); setSearch('') }}
             className={`relative px-4 py-2 rounded-lg text-sm font-semibold transition-all ${
               mainTab === t.key ? 'bg-white text-[#933d18] shadow-sm border border-gray-200' : 'text-gray-500 hover:text-gray-700'
             }`}>
@@ -634,7 +667,8 @@ export default function DocumentDepartment() {
       {(mainTab === 'centers' || mainTab === 'super_centers') && (
         <div>
           {/* Center status filter tabs */}
-          <div className="flex gap-1 mb-6 bg-gray-100 p-1 rounded-xl w-fit flex-wrap">
+          <div className="flex flex-wrap items-center gap-3 mb-6">
+          <div className="flex gap-1 bg-gray-100 p-1 rounded-xl w-fit flex-wrap">
             {centerTabs.map(s => {
               const count = baseCenters.filter(c => centerMatchesFilter(c, s)).length
               return (
@@ -656,6 +690,8 @@ export default function DocumentDepartment() {
               )
             })}
           </div>
+          <SearchBox value={search} onChange={setSearch} placeholder={isSuperTab ? 'Search super centers...' : 'Search centers...'} />
+          </div>
 
           {dcLoading ? (
             <div className="flex items-center justify-center py-20 text-gray-400 text-sm">Loading...</div>
@@ -671,13 +707,14 @@ export default function DocumentDepartment() {
                   <Th>State</Th>
                   <Th>Amount Paid</Th>
                   <Th>Submitted</Th>
+                  <Th>Verified By</Th>
                   <Th>Status</Th>
                   <Th>Actions</Th>
                 </tr>
               </Thead>
               <Tbody>
                 {filteredCenters.length === 0 ? (
-                  <Tr><Td colSpan={10} className="text-center text-gray-400 py-12">No centers in “{centerStatusFilter}”.</Td></Tr>
+                  <Tr><Td colSpan={11} className="text-center text-gray-400 py-12">{q ? `Nothing matches “${search.trim()}” in “${centerStatusFilter}”.` : `No centers in “${centerStatusFilter}”.`}</Td></Tr>
                 ) : filteredCenters.map((c, i) => (
                   <Tr key={c.id}>
                     <Td className="text-gray-400 text-xs w-10">{i + 1}</Td>
@@ -704,6 +741,7 @@ export default function DocumentDepartment() {
                     <Td className="text-gray-500 text-xs">{c.states?.state_name || '—'}</Td>
                     <Td className="font-bold text-gray-900">{c.amount_paid ? `₹${Number(c.amount_paid).toLocaleString()}` : '—'}</Td>
                     <Td className="text-gray-400 text-xs">{formatDate(c.created_at)}</Td>
+                    <Td><VerifiedBy row={c} /></Td>
                     <Td>
                       {(() => {
                         const st = c.approval_status
@@ -1419,7 +1457,8 @@ export default function DocumentDepartment() {
       {mainTab === 'students' && (
       <div>
       {/* Status filter tabs */}
-      <div className="flex gap-1 mb-6 bg-gray-100 p-1 rounded-xl w-fit flex-wrap">
+      <div className="flex flex-wrap items-center gap-3 mb-6">
+      <div className="flex gap-1 bg-gray-100 p-1 rounded-xl w-fit flex-wrap">
         {studentTabs.map(s => (
           <button
             key={s}
@@ -1434,6 +1473,8 @@ export default function DocumentDepartment() {
             )}
           </button>
         ))}
+      </div>
+      <SearchBox value={search} onChange={setSearch} placeholder="Search name, mobile, application no, center..." />
       </div>
 
       {loading ? (
@@ -1457,9 +1498,9 @@ export default function DocumentDepartment() {
             </tr>
           </Thead>
           <Tbody>
-            {students.length === 0 ? (
-              <Tr><Td colSpan={12} className="text-center text-gray-400 py-12">No students found</Td></Tr>
-            ) : students.map((s, i) => (
+            {shownStudents.length === 0 ? (
+              <Tr><Td colSpan={12} className="text-center text-gray-400 py-12">{q ? `Nothing matches “${search.trim()}” in “${statusFilter}”.` : 'No students found'}</Td></Tr>
+            ) : shownStudents.map((s, i) => (
               <Tr key={s.id}>
                 <Td className="text-gray-400 text-xs w-10">{i + 1}</Td>
                 <Td>
@@ -1472,13 +1513,7 @@ export default function DocumentDepartment() {
                   <p className="text-sm font-medium text-gray-700">{s.centers?.center_name || '—'}</p>
                   {s.centers?.center_code && <p className="text-xs text-gray-400">{s.centers.center_code}</p>}
                 </Td>
-                <Td>
-                  <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
-                    s.submitted_by === 'super_center' ? 'bg-purple-50 text-purple-700' : 'bg-blue-50 text-blue-700'
-                  }`}>
-                    {s.submitted_by === 'super_center' ? 'Super Center' : s.submitted_by === 'center' ? 'Center' : 'Admin'}
-                  </span>
-                </Td>
+                <Td><VerifiedBy row={s} /></Td>
                 <Td className="text-gray-400 text-xs">{formatDate(s.created_at)}</Td>
                 <Td className="font-mono text-xs text-gray-700">{s.admission_number || '—'}</Td>
                 <Td className="text-gray-500 text-xs max-w-[140px]"><HoverText text={s.remarks} /></Td>

@@ -20,7 +20,7 @@ export default function Sessions() {
 
   async function fetchData() {
     setLoading(true)
-    const { data } = await supabase.from('academic_sessions').select('*').order('created_at', { ascending: false })
+    const { data } = await supabase.from('academic_sessions').select('*').order('start_date', { ascending: true, nullsFirst: false }).order('session_name')
     setData(data || [])
     setLoading(false)
   }

@@ -313,7 +313,7 @@ export default function Students() {
         supabase.from('centers').select('id, center_name, center_code').eq('center_type', 'super_center').order('center_name'),
         supabase.from('centers').select('id, center_name, center_code, super_center_id').eq('center_type', 'center').order('center_name'),
         supabase.from('programs').select('id, program_name').order('program_name'),
-        supabase.from('academic_sessions').select('id, session_name').order('session_name'),
+        supabase.from('academic_sessions').select('id, session_name').order('start_date', { ascending: true, nullsFirst: false }).order('session_name'),
       ])
       setSuperCenters(sc.data || [])
       setCenterList(ct.data || [])
@@ -659,6 +659,7 @@ export default function Students() {
     may('students.edit')
       ? { label: 'Edit', icon: <Edit size={14} />, onClick: () => navigate(`/admin/students/edit/${s.id}`) }
       : { label: 'View', icon: <Eye size={14} />, onClick: () => navigate(`/admin/students/view/${s.id}`) },
+    (docLinks(s).length > 0 || may('students.documents')) && { label: 'Documents', icon: <FileText size={14} />, onClick: () => setDocsStudent(s) },
     may('students.documents') && { label: 'Download Form', icon: <Download size={14} />, onClick: () => handleDownload(s.id) },
     may('students.credentials') && { label: 'Login Credentials', icon: <KeyRound size={14} />, onClick: () => setCredStudentId(s.id) },
     reRegAction(s),
@@ -1141,13 +1142,12 @@ export default function Students() {
               {!lookup && <Th>Entered On</Th>}
               <Th>Status</Th>
               <Th>Courier</Th>
-              <Th>Documents</Th>
               <Th>Actions</Th>
             </tr>
           </Thead>
           <Tbody>
             {filtered.length === 0 ? (
-              <Tr><Td colSpan={14} className="text-center text-gray-400 py-12">
+              <Tr><Td colSpan={13} className="text-center text-gray-400 py-12">
                 {lookupReady ? 'No students found' : 'Search by at least two of: student name, father name, date of birth, enrollment no.'}
               </Td></Tr>
             ) : filtered.map((s, i) => (
@@ -1218,13 +1218,6 @@ export default function Students() {
                       <Truck size={11} /> {courierLabel(courier?.[s.id])} {may('students.documents') && <Eye size={11} />}
                     </button>
                   ) : <span className="text-gray-300 text-xs">—</span>}
-                </Td>
-                <Td>
-                  <button type="button" onClick={() => setDocsStudent(s)} disabled={!docLinks(s).length && !may('students.documents')}
-                    title="Every document of this student"
-                    className="inline-flex items-center gap-1 text-xs font-bold px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
-                    <FileText size={13} /> Documents
-                  </button>
                 </Td>
                 <Td><ActionMenu items={actionsFor(s)} /></Td>
               </Tr>

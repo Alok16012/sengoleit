@@ -42,6 +42,10 @@ export const PERMISSION_GROUPS = [
     ['schemes.add', 'Add scheme (course with no scheme yet)'],
     ['schemes.edit', 'Edit scheme already added'],
   ] },
+  { key: 'master_centers', label: 'Master Centers', path: '/admin/master-centers', perms: [
+    ['master_centers.view', 'View master centers'],
+    ['master_centers.manage', 'Add, edit, delete master centers and their login'],
+  ] },
   { key: 'super_centers', label: 'Super Centers', path: '/admin/super-centers', perms: [
     ['super_centers.view', 'View super centers'],
     ['super_centers.add', 'Add super center'],

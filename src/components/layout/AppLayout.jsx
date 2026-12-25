@@ -25,6 +25,9 @@ function staffMayOpen(pathname, can) {
 // The one page a Document Dept login works on.
 const DOC_DEPT_HOME = '/admin/document-department'
 
+// A Master Center login stays inside its own portal.
+const MASTER_HOME = '/master/dashboard'
+
 function TopBar() {
   const { profile, user, signOut, can } = useAuth()
   const navigate = useNavigate()
@@ -38,6 +41,7 @@ function TopBar() {
   const searchTarget =
     role === 'center' ? '/center/students' :
     role === 'super_center' ? '/super-center/students' :
+    role === 'master_center' ? MASTER_HOME.replace('dashboard', 'students') :
     '/admin/students'
   const runSearch = () => {
     const term = q.trim()
@@ -49,6 +53,7 @@ function TopBar() {
     (role === 'admin' ? 'Admin User' :
      role === 'super_center' ? 'Super Center' :
      role === 'center' ? 'Center User' :
+     role === 'master_center' ? 'Master Center' :
      role === 'document_dept' ? 'Document Dept' :
      role === 'staff' ? 'Staff User' :
      user?.email || 'User')
@@ -58,6 +63,7 @@ function TopBar() {
     role === 'center' ? '/center/profile' :
     role === 'student' ? '/student/profile' :
     role === 'super_center' ? '/super-center/profile' :
+    role === 'master_center' ? MASTER_HOME :
     role === 'document_dept' ? DOC_DEPT_HOME :
     role === 'staff' ? (firstAllowedPath(can) || '/dashboard') :
     '/dashboard'
@@ -110,7 +116,7 @@ function TopBar() {
             <div className="flex flex-col items-end mr-1">
               <span className="text-sm font-bold text-gray-900">{name}</span>
               <span className="text-[10px] font-medium text-gray-400 capitalize">
-                {role === 'super_center' ? 'Super Center' : role === 'admin' ? 'Admin' : role === 'document_dept' ? 'Document Verification' : role === 'staff' ? 'Staff' : role}
+                {role === 'super_center' ? 'Super Center' : role === 'master_center' ? 'Master Center' : role === 'admin' ? 'Admin' : role === 'document_dept' ? 'Document Verification' : role === 'staff' ? 'Staff' : role}
               </span>
             </div>
             <div className="h-10 w-10 bg-[#933d18] rounded-xl flex items-center justify-center border border-[#933d18]/20 shadow-sm">
@@ -175,6 +181,10 @@ export default function AppLayout() {
   // empty or broken.
   if (profile?.role === 'document_dept' && location.pathname !== DOC_DEPT_HOME) {
     return <Navigate to={DOC_DEPT_HOME} replace />
+  }
+
+  if (profile?.role === 'master_center' && !location.pathname.startsWith('/master/')) {
+    return <Navigate to={MASTER_HOME} replace />
   }
 
   // A staff login only goes where its role allows; anywhere else sends it to

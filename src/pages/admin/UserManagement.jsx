@@ -6,6 +6,7 @@ import Button from '../../components/ui/Button'
 import Modal from '../../components/ui/Modal'
 import { Table, Thead, Tbody, Th, Td, Tr } from '../../components/ui/Table'
 import { Plus, Pencil, Trash2, KeyRound, Power, PowerOff, Shield, Users, Search, Eye, EyeOff, Copy, RefreshCw, CheckCircle } from 'lucide-react'
+import { makePassword, callUsersFn } from '../../utils/adminUsers'
 import { PERMISSION_GROUPS, ALL_PERMISSIONS, tabPerm, subTabPerms, groupTabPerms } from '../../utils/permissions'
 import { formatDateTime } from '../../utils/formatDate'
 
@@ -16,27 +17,6 @@ import { formatDateTime } from '../../utils/formatDate'
 
 const inputCls = 'w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#933d18]/20 focus:border-[#933d18]'
 const labelCls = 'block text-[11px] font-semibold text-gray-500 mb-1'
-
-// A readable random password (no 0/O, 1/l/I) for the admin to hand over.
-function makePassword() {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'
-  const a = new Uint32Array(10)
-  crypto.getRandomValues(a)
-  return Array.from(a, n => chars[n % chars.length]).join('')
-}
-
-// The Edge Function's own error message, not supabase-js's generic one.
-async function callUsersFn(body) {
-  const { data, error } = await supabase.functions.invoke('admin-users', { body })
-  if (error) {
-    let msg = error.message
-    try { const j = await error.context?.json?.(); if (j?.error) msg = j.error } catch { /* not JSON */ }
-    if (/Failed to send|not found|404/i.test(msg)) msg = 'The admin-users function is not deployed yet.'
-    throw new Error(msg)
-  }
-  if (data?.error) throw new Error(data.error)
-  return data
-}
 
 export default function UserManagement() {
   const { user, mayTab } = useAuth()

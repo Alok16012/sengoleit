@@ -30,7 +30,7 @@ export default function ExaminationCalendar() {
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
-    supabase.from('academic_sessions').select('id, session_name').or('status.eq.Active,status.is.null').order('session_name', { ascending: false })
+    supabase.from('academic_sessions').select('id, session_name').or('status.eq.Active,status.is.null').order('start_date', { ascending: true, nullsFirst: false }).order('session_name')
       .then(({ data }) => setSessions(data || []))
   }, [])
 
