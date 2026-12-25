@@ -64,6 +64,14 @@ export async function openStatementOfGrades(student, result, whole = null) {
   return ''
 }
 
+// Any printed document by its print_documents row. `results` are the student's
+// declared student_results rows. Returns an error to show, or ''.
+export async function openPrintedDoc(student, record, results = []) {
+  if (record.doc_type !== DOC.MARKSHEET) return openFinalCertificate(student, record, results)
+  const r = results.find(x => Number(x.semester) === Number(record.semester))
+  return r ? openStatementOfGrades(student, r) : 'This semester has no result on record.'
+}
+
 // Provisional / Migration / Degree as printed: passing year and division from
 // the semesters sent to Print, the certificate's own number, and the day it
 // was first printed as its Date of Issue.

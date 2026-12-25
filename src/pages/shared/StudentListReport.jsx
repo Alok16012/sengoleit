@@ -6,7 +6,7 @@ import { Table, Thead, Tbody, Th, Td, Tr } from '../../components/ui/Table'
 import PageHeader from '../../components/ui/PageHeader'
 import Button from '../../components/ui/Button'
 import Badge from '../../components/ui/Badge'
-import { Search, Download, FileX, Edit, FileText, CreditCard, ClipboardList, Send, Lock, X } from 'lucide-react'
+import { Search, Download, FileX, Edit, FileText, CreditCard, ClipboardList, Send, Lock } from 'lucide-react'
 import { generateStudentPDF } from '../../utils/generateStudentPDF'
 import { phdDocVisible, ID_CARD_DOC } from '../../utils/isPhdStudent'
 import { generateIDCard, generateRegistrationCertificate, generateOfferLetter, generateEntranceClearance, generateHallTicket, isPhdProgram } from '../../utils/generateStudentCards'
@@ -16,6 +16,7 @@ import { formatDate } from '../../utils/formatDate'
 import { computeCumulativeCourseFee, holdAmount } from '../../utils/courseFee'
 import { letterOptsFor } from '../../utils/letterSettings'
 import AdmitCardListModal from '../../components/AdmitCardListModal'
+import ForwardStudentModal from '../../components/ForwardStudentModal'
 
 // A Ph.D candidate's ID card the Research Dept has hidden (Hide / Unhide).
 const idHidden = s => isPhdProgram(s.programs?.program_name) && !phdDocVisible(s, ID_CARD_DOC)
@@ -38,8 +39,7 @@ export default function StudentListReport({ status }) {
   const [search, setSearch] = useState('')
   const [downloading, setDownloading] = useState(null)
   const [myCenterId, setMyCenterId] = useState(null)
-  const [forwardModal, setForwardModal] = useState(null) // { student, courseFee, discount, net, balance, loading, staging, targetId }
-  const [forwarding, setForwarding] = useState(false)
+  const [forwardStudent, setForwardStudent] = useState(null)   // whose forward window is open
   // Every issued (and, for a centre, released) semester card, keyed by
   // student id — lets the Admit Card action open a picker instead of always
   // downloading just the latest semester.
@@ -47,10 +47,6 @@ export default function StudentListReport({ status }) {
   const [admitListStudent, setAdmitListStudent] = useState(null)
   // Released semester results, keyed `${student}__${semester}`. RLS already
   // limits a centre to its own students' released rows.
-  // Target centers for a Staging-center transfer (super center → center cascade).
-  const [allCenters, setAllCenters] = useState([])
-  const [superCentersList, setSuperCentersList] = useState([])
-  const [targetSuper, setTargetSuper] = useState('all')
   // What each forwarded student's hold SHOULD be today, keyed by student id.
   // fee_held is a snapshot taken at forward time; once a further semester's
   // exams finish the fee due grows and that snapshot is short, so the list
@@ -68,19 +64,6 @@ export default function StudentListReport({ status }) {
         fetchStudents(cd.id)
       })
   }, [user, status])
-
-  // Real (non-staging) centers a Staging center can transfer students into.
-  useEffect(() => {
-    supabase.from('centers')
-      .select('id, center_name, center_code, center_type, super_center_id, virtual_balance')
-      .in('center_type', ['center', 'super_center'])
-      .order('center_name')
-      .then(({ data }) => {
-        const rows = (data || []).filter(c => !c.is_staging)
-        setAllCenters(rows.filter(c => c.center_type === 'center'))
-        setSuperCentersList(rows.filter(c => c.center_type === 'super_center'))
-      })
-  }, [])
 
   async function fetchStudents(centerId) {
     setLoading(true)
@@ -227,118 +210,6 @@ export default function StudentListReport({ status }) {
       else if (type === 'entrance') generateEntranceClearance(resolved, await letterOptsFor(studentId, 'Entrance Certificate', resolved.session_id))
     }
     setDownloading(null)
-  }
-
-  // Compute the FULL course fee for the semester/year this student is admitted
-  // into, minus any reserved coupon, plus the center's live wallet balance.
-  // Mirrors the calculation in StudentForm / AccountDepartment.
-  async function computeNetFee(student) {
-    // Same cumulative course fee the center saw on the entry form (shared util).
-    const { courseFee, entryHold } = await computeCumulativeCourseFee({
-      programme_id: student.programme_id,
-      session_id: student.session_id,
-      semester_year: student.semester_year,
-      semYear: student.programs?.semester_year,
-      duration: student.programs?.duration,
-      programName: student.programs?.program_name,
-      center_id: student.center_id || student.centers?.id,
-      // The rate frozen when this admission was taken. Without it, changing a
-      // centre's sharing would silently re-price every student it ever admitted.
-      sharing_pct: student.fee_sharing_pct,
-    })
-
-    // Coupon discount applied at submission. Prefer the value stored on the
-    // student row; fall back to the coupons-table linkage for older records.
-    let discount = Number(student.coupon_discount || 0)
-    if (!discount) {
-      const { data: cpn } = await supabase
-        .from('coupons')
-        .select('face_value')
-        .eq('application_id', student.id)
-        .maybeSingle()
-      discount = Number(cpn?.face_value || 0)
-    }
-
-    // Course Coupon — comes off the course fee itself; no legacy coupons-table
-    // fallback needed, this field didn't exist before the split.
-    const courseDiscount = Number(student.course_coupon_discount || 0)
-    const courseCouponCode = student.course_coupon_code || ''
-
-    // Fresh wallet balance for the center.
-    let balance = Number(student.centers?.virtual_balance || 0)
-    if (student.centers?.id) {
-      const { data: ctr } = await supabase
-        .from('centers').select('virtual_balance').eq('id', student.centers.id).maybeSingle()
-      if (ctr) balance = Number(ctr.virtual_balance || 0)
-    }
-
-    // Hold 50% of the course fee at forward, minus any coupon — matches the
-    // "50% Required" the center saw in the entry wallet check.
-    const net = holdAmount(courseFee, discount, courseDiscount, entryHold)
-    return { courseFee, discount, courseDiscount, courseCouponCode, net, balance, entryHold }
-  }
-
-  // Open the forward confirmation modal and load the fee that will be held.
-  // For a Staging center the wallet balance is the TARGET center's (picked in the
-  // modal); for a normal center it's the student's own center.
-  async function openForward(student) {
-    const staging = !!student.centers?.is_staging
-    setTargetSuper('all')
-    setForwardModal({ student, loading: true, courseFee: 0, discount: 0, net: 0, balance: 0, staging, targetId: '' })
-    const f = await computeNetFee(student)
-    setForwardModal({ student, loading: false, staging, targetId: '', ...f, balance: staging ? 0 : f.balance })
-  }
-
-  // Staging transfer: pick the destination center; its wallet balance drives the
-  // sufficiency check.
-  function pickTarget(centerId) {
-    const target = allCenters.find(c => c.id === centerId)
-    setForwardModal(m => m && { ...m, targetId: centerId, balance: Number(target?.virtual_balance || 0) })
-  }
-
-  // Move the student to the Document Dept and HOLD the full net fee: deduct it
-  // from the center wallet and record it in students.fee_held.
-  async function confirmForward() {
-    if (!forwardModal || forwardModal.loading) return
-    const { student, net, balance, staging, targetId } = forwardModal
-    // Staging transfer must have a destination center.
-    if (staging && !targetId) { alert('Please select the center to transfer this student to.'); return }
-    if (net > 0 && balance < net) {
-      alert(
-        `Insufficient wallet balance.\n\n` +
-        `Fee to hold: ₹${net.toLocaleString('en-IN')}\n` +
-        `Available balance: ₹${Number(balance).toLocaleString('en-IN')}\n\n` +
-        `Please recharge the ${staging ? 'destination center' : ''} wallet before forwarding this student.`
-      )
-      return
-    }
-    setForwarding(true)
-    try {
-      // The debit and the stamp happen together inside student_forward_hold.
-      // They used to be two separate writes from here, and the wallet one was
-      // rejected outright for a centre login (wallets are admin-only) while its
-      // error went unchecked — so the student was forwarded, fee_held was
-      // recorded, and the money never actually left the wallet.
-      // On a Staging transfer the destination centre is charged and the student
-      // moves to it; the super centre follows from that centre's own row.
-      const { error } = await supabase.rpc('student_forward_hold', {
-        p_student: student.id,
-        p_amount: net,
-        p_target_center: staging ? targetId : null,
-      })
-      if (error) {
-        alert(
-          error.message?.includes('function')
-            ? 'Forwarding needs a database update. Please ask the university to run fix_wallet_writes.sql.'
-            : 'Could not forward this student:\n\n' + error.message
-        )
-        return
-      }
-      setForwardModal(null)
-      fetchStudents(myCenterId)
-    } finally {
-      setForwarding(false)
-    }
   }
 
   const filtered = data.filter(s =>
@@ -498,7 +369,7 @@ export default function StudentListReport({ status }) {
                       <Button
                         size="sm"
                         variant="ghost"
-                        onClick={() => openForward(s)}
+                        onClick={() => setForwardStudent(s)}
                         title={s.centers?.is_staging ? 'Transfer to a center & forward (holds the fee from that center)' : 'Forward to Document Dept. (holds the full fee)'}
                       >
                         <Send size={14} className="text-blue-600" />
@@ -593,109 +464,9 @@ export default function StudentListReport({ status }) {
         </Table>
       )}
 
-      {/* Forward confirmation — holds the full fee from the wallet */}
-      {forwardModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
-              <h3 className="font-bold text-gray-900 flex items-center gap-2">
-                <Send size={16} className="text-blue-600" /> {forwardModal.staging ? 'Transfer & Forward' : 'Forward to Document Dept.'}
-              </h3>
-              <button onClick={() => !forwarding && setForwardModal(null)} className="text-gray-400 hover:text-gray-600">
-                <X size={18} />
-              </button>
-            </div>
-            <div className="p-5">
-              <p className="text-sm text-gray-600 mb-4">
-                {forwardModal.staging ? (
-                  <>Transfer <span className="font-semibold text-gray-900">{forwardModal.student.student_name}</span> to a
-                  center — the form data moves as-is, <span className="font-semibold text-blue-700">{forwardModal.entryHold != null ? "the first document's Payment Condition amount" : '50% of the fee'} is held
-                  from that center's wallet</span>, and the application goes to the Document Department.</>
-                ) : (
-                  <>Forwarding <span className="font-semibold text-gray-900">{forwardModal.student.student_name}</span> will
-                  send the application to the Document Department and <span className="font-semibold text-blue-700">hold {forwardModal.entryHold != null ? "the first document's Payment Condition amount" : '50% of the fee'}</span> from the center wallet. The hold is released if the application is rejected.</>
-                )}
-              </p>
-
-              {forwardModal.staging && (
-                <div className="grid grid-cols-2 gap-3 mb-4">
-                  <div>
-                    <label className="text-[11px] font-bold text-gray-400 uppercase tracking-wide block mb-1">Super Center</label>
-                    <select
-                      className="w-full py-2 px-2.5 text-sm border border-gray-200 rounded-lg bg-white focus:outline-none focus:border-[#933d18]"
-                      value={targetSuper}
-                      onChange={e => { setTargetSuper(e.target.value); setForwardModal(m => m && { ...m, targetId: '', balance: 0 }) }}>
-                      <option value="all">All Super Centers</option>
-                      {superCentersList.map(sc => <option key={sc.id} value={sc.id}>{sc.center_name}</option>)}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="text-[11px] font-bold text-gray-400 uppercase tracking-wide block mb-1">Center *</label>
-                    <select
-                      className="w-full py-2 px-2.5 text-sm border border-gray-200 rounded-lg bg-white focus:outline-none focus:border-[#933d18]"
-                      value={forwardModal.targetId}
-                      onChange={e => pickTarget(e.target.value)}>
-                      <option value="">Select Center</option>
-                      {allCenters
-                        .filter(c => targetSuper === 'all' || c.super_center_id === targetSuper)
-                        .map(c => <option key={c.id} value={c.id}>{c.center_name}{c.center_code ? ` (${c.center_code})` : ''}</option>)}
-                    </select>
-                  </div>
-                </div>
-              )}
-
-              {forwardModal.loading ? (
-                <div className="py-6 text-center text-sm text-gray-400">Calculating fee…</div>
-              ) : (
-                <div className="bg-gray-50 rounded-xl p-4 space-y-2 text-sm">
-                  <div className="flex justify-between">
-                    <span className="text-gray-500">Course Fee</span>
-                    <span className="font-semibold text-gray-800">₹{Number(forwardModal.courseFee).toLocaleString('en-IN')}</span>
-                  </div>
-                  {forwardModal.courseDiscount > 0 && (
-                    <div className="flex justify-between">
-                      <span className="text-gray-500">
-                        Course Coupon
-                        {forwardModal.courseCouponCode && <span className="ml-1 font-mono text-[11px] text-emerald-700">({forwardModal.courseCouponCode})</span>}
-                      </span>
-                      <span className="font-semibold text-emerald-600">− ₹{Number(forwardModal.courseDiscount).toLocaleString('en-IN')}</span>
-                    </div>
-                  )}
-                  {forwardModal.discount > 0 && (
-                    <div className="flex justify-between">
-                      <span className="text-gray-500">Coupon Discount</span>
-                      <span className="font-semibold text-emerald-600">− ₹{Number(forwardModal.discount).toLocaleString('en-IN')}</span>
-                    </div>
-                  )}
-                  <div className="flex justify-between border-t border-gray-200 pt-2">
-                    <span className="text-gray-700 font-semibold flex items-center gap-1"><Lock size={12} /> Amount to Hold</span>
-                    <span className="font-black text-blue-700">₹{Number(forwardModal.net).toLocaleString('en-IN')}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-gray-500">Wallet Balance</span>
-                    <span className={`font-semibold ${forwardModal.balance < forwardModal.net ? 'text-red-600' : 'text-gray-800'}`}>
-                      ₹{Number(forwardModal.balance).toLocaleString('en-IN')}
-                    </span>
-                  </div>
-                  {forwardModal.balance < forwardModal.net && (
-                    <p className="text-xs text-red-600 font-medium pt-1">
-                      Insufficient balance — please recharge the wallet before forwarding.
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
-            <div className="px-5 py-4 border-t border-gray-100 flex justify-end gap-2">
-              <Button variant="ghost" onClick={() => setForwardModal(null)} disabled={forwarding}>Cancel</Button>
-              <Button
-                onClick={confirmForward}
-                disabled={forwarding || forwardModal.loading || forwardModal.balance < forwardModal.net || (forwardModal.staging && !forwardModal.targetId)}
-              >
-                {forwarding ? (forwardModal.staging ? 'Transferring…' : 'Forwarding…') : (forwardModal.staging ? 'Transfer & Forward' : 'Confirm & Forward')}
-              </Button>
-            </div>
-          </div>
-        </div>
+      {forwardStudent && (
+        <ForwardStudentModal student={forwardStudent} onClose={() => setForwardStudent(null)}
+          onDone={() => { setForwardStudent(null); fetchStudents(myCenterId) }} />
       )}
 
       {admitListStudent && (

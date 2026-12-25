@@ -9,7 +9,7 @@ import {
   UserPlus, FileText, Truck, FileCheck, UserCheck,
   Clock, CheckCircle, XCircle, ClipboardList, CreditCard, Send,
   GraduationCap, ScrollText, BadgeCheck, TrendingUp, Ticket, Tag,
-  ChevronDown, ChevronRight, ShieldCheck, IndianRupee, FlaskConical, RefreshCw, UserCog
+  ChevronDown, ChevronRight, ShieldCheck, IndianRupee, FlaskConical, RefreshCw, UserCog, Network
 } from 'lucide-react'
 import { moduleForPath } from '../../utils/permissions'
 import { fetchPendingCounts } from '../../utils/pendingCounts'
@@ -23,8 +23,11 @@ const adminLinks = [
   { to: '/admin/programs', icon: BookOpen, label: 'Programs' },
   { to: '/admin/boards', icon: ScrollText, label: 'Boards & Univ.' },
   { to: '/admin/schemes', icon: Award, label: 'Schemes' },
-  { to: '/admin/super-centers', icon: Star, label: 'Super Centers' },
-  { to: '/admin/centers', icon: Building2, label: 'Centers' },
+  // One name for both kinds of centre; it opens to the two lists.
+  { label: 'Master Center', icon: Network, children: [
+    { to: '/admin/super-centers', icon: Star, label: 'Super Centers' },
+    { to: '/admin/centers', icon: Building2, label: 'Centers' },
+  ] },
   { to: '/admin/students', icon: Users, label: 'Students' },
   { to: '/admin/document-department', icon: ShieldCheck, label: 'Document Dept.' },
   { to: '/admin/courier-details', icon: Truck, label: 'Courier Details' },
@@ -150,13 +153,17 @@ export default function Sidebar() {
     }
   }, [role, user?.email])
 
+  const staffMayOpen = (l) => {
+    const m = moduleForPath(l.to)
+    return m && (m.key === 'users' ? can('users.manage') : can(`${m.key}.view`))
+  }
+
   const navGroups =
     role === 'admin' ? [{ items: adminLinks }] :
     // A staff login sees the admin pages its role may open.
-    role === 'staff' ? [{ items: adminLinks.filter(l => {
-      const m = moduleForPath(l.to)
-      return m && (m.key === 'users' ? can('users.manage') : can(`${m.key}.view`))
-    }) }] :
+    role === 'staff' ? [{ items: adminLinks
+      .map(l => (l.children ? { ...l, children: l.children.filter(staffMayOpen) } : l))
+      .filter(l => (l.children ? l.children.length > 0 : staffMayOpen(l))) }] :
     role === 'super_center' ? superCenterNavGroups :
     role === 'center' ? centerNavGroups :
     role === 'document_dept' ? docDeptNavGroups :
@@ -167,7 +174,7 @@ export default function Sidebar() {
   const [pending, setPending] = useState({})
   const { pathname } = useLocation()
   const staffLike = role === 'admin' || role === 'staff' || role === 'document_dept'
-  const pendingPaths = staffLike ? navGroups.flatMap(g => g.items.map(i => i.to)).join('|') : ''
+  const pendingPaths = staffLike ? navGroups.flatMap(g => g.items.flatMap(i => (i.children || [i]).map(c => c.to))).join('|') : ''
   useEffect(() => {
     if (!pendingPaths) return
     let off = false
@@ -228,13 +235,27 @@ export default function Sidebar() {
                 )}
                 {!isCollapsed && (
                   <div className="space-y-0.5">
-                    {section.items.map(({ to, icon: Icon, label, end }) => (
+                    {section.items.flatMap(item => {
+                      if (!item.children) return [item]
+                      // Open while one of its pages is, unless closed by hand.
+                      const inside = item.children.some(c => pathname === c.to || pathname.startsWith(c.to + '/'))
+                      const open = collapsed[item.label] === undefined ? inside : !collapsed[item.label]
+                      return [{ ...item, open, inside }, ...(open ? item.children.map(c => ({ ...c, nested: true })) : [])]
+                    }).map(({ to, icon: Icon, label, end, nested, children, open, inside }) => (children ? (
+                      <button key={label} type="button" aria-expanded={open}
+                        onClick={() => setCollapsed(prev => ({ ...prev, [label]: open }))}
+                        className={`w-full flex items-center px-3 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 gap-3 hover:bg-gray-50 ${inside ? 'text-[#933d18]' : 'text-gray-600 hover:text-gray-900'}`}>
+                        <Icon size={16} className={inside ? 'text-[#933d18]' : 'text-gray-400'} />
+                        {label}
+                        {open ? <ChevronDown size={14} className="ml-auto text-gray-400" /> : <ChevronRight size={14} className="ml-auto text-gray-400" />}
+                      </button>
+                    ) : (
                       <NavLink
                         key={to}
                         to={to}
                         end={end}
                         className={({ isActive }) =>
-                          `flex items-center px-3 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 gap-3 ${
+                          `flex items-center ${nested ? 'ml-5 px-3 py-2' : 'px-3 py-2.5'} text-sm font-medium rounded-xl transition-all duration-150 gap-3 ${
                             isActive
                               ? 'bg-[#933d18] text-white shadow-sm'
                               : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'
@@ -255,7 +276,7 @@ export default function Sidebar() {
                           </>
                         )}
                       </NavLink>
-                    ))}
+                    )))}
                   </div>
                 )}
               </div>

@@ -11,11 +11,11 @@ export const docLabel = st => (st?.document_types || [])
 
 // Which documents each student has been couriered, read from the Courier
 // Details log: { studentId: { sems: [1, 2], docTypes: Set('Marksheet', 'Provisional'),
-// couriers: [{ date, tracking_no, docs, sems }] } }.
+// couriers: [{ id, date, tracking_no, docs, types, sems, receipts }] } }.
 // null when add_courier_details.sql / add_courier_students.sql has not been run.
 export async function fetchCourierSems() {
   const { data, error } = await fetchAllRows(() => supabase.from('courier_details')
-    .select('id, courier_date, tracking_no, document_types, other_document, students')
+    .select('id, courier_date, tracking_no, document_types, other_document, students, receipts')
     .order('courier_date', { ascending: true }).order('id'))
   if (error) return null
   const map = {}
@@ -31,7 +31,10 @@ export async function fetchCourierSems() {
       const e = map[st.id] || (map[st.id] = { sems: [], docTypes: new Set(), couriers: [] })
       e.sems = [...new Set([...e.sems, ...(st.semesters || [])])].sort((a, b) => a - b)
       types.forEach(t => e.docTypes.add(t))
-      e.couriers.push({ date: c.courier_date, tracking_no: c.tracking_no, docs, sems: st.semesters || [] })
+      e.couriers.push({
+        id: c.id, date: c.courier_date, tracking_no: c.tracking_no, docs, types,
+        sems: st.semesters || [], receipts: c.receipts || [],
+      })
     }
   }
   return map

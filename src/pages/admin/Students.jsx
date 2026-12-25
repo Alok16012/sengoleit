@@ -16,7 +16,7 @@ import { exportCsv, exportPdf } from '../../utils/exportTable'
 import { matchesSearch } from '../../utils/studentSearch'
 import { generateAllDocumentsPDF } from '../../utils/generateAllDocumentsPDF'
 import ReRegistrationModal from '../../components/ReRegistrationModal'
-import { fetchReRegistrations, nextTerm, reRegState } from '../../utils/reRegistration'
+import { fetchReRegistrations, nextTerm, reRegState, reRegBlocker, courseComplete } from '../../utils/reRegistration'
 import { fetchExamEndDates } from '../../utils/examSettings'
 import { fetchCourierSems } from '../../utils/courierSems'
 import { fetchResultsForMany, fetchDeclaredSemesters } from '../../utils/semesterResults'
@@ -27,10 +27,15 @@ import { fetchAllRows } from '../../utils/fetchAllRows'
 import StudentExportModal from '../../components/StudentExportModal'
 import RegistrationCardModal from '../../components/RegistrationCardModal'
 import AdmitCardListModal from '../../components/AdmitCardListModal'
+import CourierDocsModal from '../../components/CourierDocsModal'
+import StudentDocsModal from '../../components/StudentDocsModal'
+import ActionMenu from '../../components/ui/ActionMenu'
 import { useAuth } from '../../context/AuthContext'
 
 // RR = re-registration, split into the RR_TABS below.
-const STATUS_FILTERS = ['All', 'Pending', 'Hold', 'Approved', 'Rejected', 'RR']
+// Course Complete = every semester's result declared and passed.
+const STATUS_FILTERS = ['All', 'Pending', 'Hold', 'Approved', 'Rejected', 'RR', 'Course Complete']
+const tabKey = s => s.toLowerCase().replace(/ /g, '_')
 const RR_TABS = [['complete', 'Complete'], ['pending', 'Pending']]
 
 // The documents a lookup role checks for, and can upload when missing: [column, label].
@@ -231,7 +236,7 @@ export default function Students() {
   const [sDob, setSDob] = useState('')
   const [sEnroll, setSEnroll] = useState('')
   // The status tabs this login may open (User Management → Roles → Tabs).
-  const statusTabs = STATUS_FILTERS.filter(s => mayTab('students', s.toLowerCase()))
+  const statusTabs = STATUS_FILTERS.filter(s => mayTab('students', tabKey(s)))
   const [data, setData] = useState([])
   const [loading, setLoading] = useState(true)
   // Why the list could not be read — shown on the page. A failed read used to
@@ -266,6 +271,8 @@ export default function Students() {
   const [admitListStudent, setAdmitListStudent] = useState(null)
   // studentId -> semesters couriered (Courier Details); null = migration not run
   const [courier, setCourier] = useState(null)
+  const [docsStudent, setDocsStudent] = useState(null)   // whose Documents list is open
+  const [courierStudent, setCourierStudent] = useState(null)   // whose courier documents are open
   // Registration Certificate is issued per YEAR — a picker gates each year on fee.
   const [regCardStudent, setRegCardStudent] = useState(null)
   const [downloading, setDownloading] = useState(null)
@@ -288,6 +295,7 @@ export default function Students() {
   // the Activate / Deactivate controls stay hidden.
   const [activeReady, setActiveReady] = useState(false)
   const [bulkBusy, setBulkBusy] = useState(false)
+  const [ticked, setTicked] = useState(() => new Set())   // student ids ticked for Activate / Deactivate
   // Filter dropdowns
   const [superFilter, setSuperFilter] = useState('all')
   const [centerFilter, setCenterFilter] = useState('all')
@@ -324,11 +332,12 @@ export default function Students() {
     setData(prev => prev.map(x => x.id === s.id ? { ...x, is_active: next } : x))
   }
 
-  // Every student on screen for the chosen centre at once.
-  async function bulkActive(next, list, centerName) {
+  // The ticked students, or every student on screen for the chosen centre.
+  // `whose` reads after the count: "of <centre>", or "" for ticked ones.
+  async function bulkActive(next, list, whose) {
     const targets = list.filter(s => (s.is_active !== false) !== next)
-    if (!targets.length) return alert(`All ${list.length} students shown are already ${next ? 'active' : 'deactivated'}.`)
-    if (!confirm(`${next ? 'Activate' : 'Deactivate'} ${targets.length} student${targets.length === 1 ? '' : 's'} of ${centerName}?${next ? '' : '\n\nThey will be signed out of the student portal and cannot log in until activated again.'}`)) return
+    if (!targets.length) return alert(`All ${list.length} student${list.length === 1 ? '' : 's'} are already ${next ? 'active' : 'deactivated'}.`)
+    if (!confirm(`${next ? 'Activate' : 'Deactivate'} ${targets.length} student${targets.length === 1 ? '' : 's'}${whose}?${next ? '' : '\n\nThey will be signed out of the student portal and cannot log in until activated again.'}`)) return
     setBulkBusy(true)
     const ids = targets.map(s => s.id)
     for (let i = 0; i < ids.length; i += 200) {
@@ -337,6 +346,7 @@ export default function Students() {
       if (error) { setBulkBusy(false); alert(`Stopped after ${i} students — ${error.message}`); return }
       setData(prev => prev.map(x => chunk.includes(x.id) ? { ...x, is_active: next } : x))
     }
+    setTicked(new Set())
     setBulkBusy(false)
   }
 
@@ -598,10 +608,74 @@ export default function Students() {
   const onRR = !lookup && statusFilter === 'RR'
   const rrOf = onRR ? Object.fromEntries(inScope.map(s => [s.id, rrTabOf(s)])) : {}
   const filtered = inScope.filter(s => {
-    if (lookup) return view === 'all' || s.status === view
+    if (lookup && view !== 'Course Complete') return view === 'all' || s.status === view
     if (onRR) return rrOf[s.id] === rrTab
+    if (lookup || statusFilter === 'Course Complete') return courseComplete(s, reRegGate?.results)
     return statusFilter === 'All' || s.status === statusFilter
   })
+
+  // Ticks count only for students on screen: one ticked and then filtered out
+  // must not be activated or deactivated unseen.
+  const canTick = !lookup && activeReady && may('students.activate')
+  const tickedList = canTick ? filtered.filter(s => ticked.has(s.id)) : []
+  const allTicked = tickedList.length > 0 && tickedList.length === filtered.length
+  const toggleTick = id => setTicked(prev => {
+    const n = new Set(prev)
+    if (!n.delete(id)) n.add(id)
+    return n
+  })
+
+  // The university's own documents for a student, for the Documents list.
+  function docLinks(s) {
+    const approved = s.status === 'Approved'
+    const docs = may('students.documents')
+    const andClose = fn => () => { setDocsStudent(null); fn() }
+    return [
+      docs && { label: 'Admission Form', onClick: () => handleDownload(s.id) },
+      docs && approved && !isPhdProgram(s.programs?.program_name) && { label: 'Registration Certificate', onClick: andClose(() => setRegCardStudent(s)) },
+      docs && approved && s.enrollment_no && { label: 'ID Card', onClick: () => handleCard(s.id, 'id') },
+      // admit_card_released_at is the old single-flag release and stays
+      // untouched by the per-semester flow — check both.
+      approved && (s.admit_card_released_at || admitCards?.[s.id]?.length > 0) && { label: 'Admit Cards', onClick: andClose(() => setAdmitListStudent(s)) },
+      approved && s.exam_result_status && s.exam_result_status !== 'Pending' && { label: 'Result', onClick: andClose(() => setResultStudent(s)) },
+    ].filter(Boolean)
+  }
+
+  // Raising a re-registration for the centre follows the same rules as the
+  // centre's own page: exams over, admit card issued, result declared. When it
+  // cannot be raised the menu says why. VERIFYING one is the Account Dept's.
+  function reRegAction(s) {
+    if (s.status !== 'Approved' || reReg === null || !reRegGate) return null
+    const icon = <RefreshCw size={14} />
+    const st = reRegState(s, { reReg, admitCards, ...reRegGate })
+    if (st === 'pending') return { label: 'Re-Registration', icon, disabled: true, note: 'Requested — verify in Account Dept' }
+    if (st === 'final' || !may('students.re_register')) return null
+    if (st === 'due') return { label: 'Re-Registration', icon, onClick: () => setReRegStudent(s) }
+    return { label: 'Re-Registration', icon, disabled: true,
+      note: st === 'waiting' ? 'Exams are not over yet' : reRegBlocker(s, { admitCards, ...reRegGate })?.label }
+  }
+
+  const actionsFor = s => [
+    may('students.edit')
+      ? { label: 'Edit', icon: <Edit size={14} />, onClick: () => navigate(`/admin/students/edit/${s.id}`) }
+      : { label: 'View', icon: <Eye size={14} />, onClick: () => navigate(`/admin/students/view/${s.id}`) },
+    may('students.documents') && { label: 'Download Form', icon: <Download size={14} />, onClick: () => handleDownload(s.id) },
+    may('students.credentials') && { label: 'Login Credentials', icon: <KeyRound size={14} />, onClick: () => setCredStudentId(s.id) },
+    reRegAction(s),
+    s.status === 'Approved' && (s.exam_forwarded_at
+      ? { label: 'In Exam Section', icon: <BadgeCheck size={14} className="text-emerald-600" />, disabled: true, note: 'Already forwarded' }
+      : may('exam_section.admit_cards') && { label: 'Forward to Exam Section', icon: <Send size={14} />, onClick: () => forwardToExam(s) }),
+    activeReady && may('students.activate') && (s.is_active === false
+      ? { label: 'Activate', icon: <Power size={14} className="text-emerald-600" />, onClick: () => toggleActive(s) }
+      : { label: 'Deactivate', icon: <PowerOff size={14} />, onClick: () => toggleActive(s) }),
+    may('students.hide') && (s.is_hidden
+      ? { label: 'Unhide', icon: <Eye size={14} />, onClick: () => toggleHide(s) }
+      : { label: 'Hide', icon: <EyeOff size={14} />, onClick: () => toggleHide(s) }),
+    may('students.delete') && { label: 'Delete', icon: <Trash2 size={14} />, tone: 'danger', onClick: () => { setRefundOnDelete(false); setDeleteTarget(s) } },
+  ]
+
+  // "1st Semester → 2nd Semester" as "1st Sem → 2nd Sem", to fit the column.
+  const shortTerm = t => String(t || '').replace(/\bSemester\b/gi, 'Sem')
 
   // The lookup role's matches are few — fetch their semester results.
   const lookupIds = lookup ? filtered.map(s => s.id).join(',') : ''
@@ -732,24 +806,24 @@ export default function Students() {
 
       {/* The search-only lookup has nothing but its own three fields. */}
       {!lookup && (
-      <div className="flex flex-wrap gap-3 mb-3 items-end">
+      <div className="flex flex-wrap xl:flex-nowrap gap-3 mb-3 items-end">
         {!lookup && (
-        <div className="relative">
+        <div className="relative flex-1 min-w-[150px]">
           <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
-            className="pl-9 pr-4 py-2.5 border border-gray-200 rounded-xl text-sm w-72 focus:outline-none focus:border-[#933d18] focus:ring-2 focus:ring-[#933d18]/15 bg-white"
+            className="pl-9 pr-4 py-2.5 border border-gray-200 rounded-xl text-sm w-full focus:outline-none focus:border-[#933d18] focus:ring-2 focus:ring-[#933d18]/15 bg-white"
             placeholder="Search name, enrollment, mobile, program, center..."
             value={search}
             onChange={e => setSearch(e.target.value)}
           />
         </div>
         )}
-        <div className="flex flex-col">
+        <div className="flex flex-col flex-1 min-w-[130px]">
           <label className="text-[10px] font-bold uppercase tracking-wider text-gray-400 mb-1 ml-1">Super Center</label>
           <select
             value={superFilter}
             onChange={e => { setSuperFilter(e.target.value); setCenterFilter('all') }}
-            className="py-2.5 px-3 border border-gray-200 rounded-xl text-sm font-semibold text-gray-700 bg-white focus:outline-none focus:border-[#933d18] focus:ring-2 focus:ring-[#933d18]/15 cursor-pointer min-w-[160px]"
+            className="py-2.5 px-3 border border-gray-200 rounded-xl text-sm font-semibold text-gray-700 bg-white focus:outline-none focus:border-[#933d18] focus:ring-2 focus:ring-[#933d18]/15 cursor-pointer w-full"
           >
             <option value="all">All Super Centers</option>
             {superCenters.map(sc => (
@@ -757,12 +831,12 @@ export default function Students() {
             ))}
           </select>
         </div>
-        <div className="flex flex-col">
+        <div className="flex flex-col flex-1 min-w-[130px]">
           <label className="text-[10px] font-bold uppercase tracking-wider text-gray-400 mb-1 ml-1">Center</label>
           <select
             value={centerFilter}
             onChange={e => setCenterFilter(e.target.value)}
-            className="py-2.5 px-3 border border-gray-200 rounded-xl text-sm font-semibold text-gray-700 bg-white focus:outline-none focus:border-[#933d18] focus:ring-2 focus:ring-[#933d18]/15 cursor-pointer min-w-[160px]"
+            className="py-2.5 px-3 border border-gray-200 rounded-xl text-sm font-semibold text-gray-700 bg-white focus:outline-none focus:border-[#933d18] focus:ring-2 focus:ring-[#933d18]/15 cursor-pointer w-full"
           >
             <option value="all">All Centers</option>
             {scopedCenters.map(c => (
@@ -770,12 +844,12 @@ export default function Students() {
             ))}
           </select>
         </div>
-        <div className="flex flex-col">
+        <div className="flex flex-col flex-1 min-w-[130px]">
           <label className="text-[10px] font-bold uppercase tracking-wider text-gray-400 mb-1 ml-1">Program</label>
           <select
             value={programFilter}
             onChange={e => setProgramFilter(e.target.value)}
-            className="py-2.5 px-3 border border-gray-200 rounded-xl text-sm font-semibold text-gray-700 bg-white focus:outline-none focus:border-[#933d18] focus:ring-2 focus:ring-[#933d18]/15 cursor-pointer min-w-[160px]"
+            className="py-2.5 px-3 border border-gray-200 rounded-xl text-sm font-semibold text-gray-700 bg-white focus:outline-none focus:border-[#933d18] focus:ring-2 focus:ring-[#933d18]/15 cursor-pointer w-full"
           >
             <option value="all">All Programs</option>
             {programList.map(p => (
@@ -783,12 +857,12 @@ export default function Students() {
             ))}
           </select>
         </div>
-        <div className="flex flex-col">
+        <div className="flex flex-col flex-1 min-w-[130px]">
           <label className="text-[10px] font-bold uppercase tracking-wider text-gray-400 mb-1 ml-1">Session</label>
           <select
             value={sessionFilter}
             onChange={e => setSessionFilter(e.target.value)}
-            className="py-2.5 px-3 border border-gray-200 rounded-xl text-sm font-semibold text-gray-700 bg-white focus:outline-none focus:border-[#933d18] focus:ring-2 focus:ring-[#933d18]/15 cursor-pointer min-w-[140px]"
+            className="py-2.5 px-3 border border-gray-200 rounded-xl text-sm font-semibold text-gray-700 bg-white focus:outline-none focus:border-[#933d18] focus:ring-2 focus:ring-[#933d18]/15 cursor-pointer w-full"
           >
             <option value="all">All Sessions</option>
             {sessionList.map(se => (
@@ -798,19 +872,19 @@ export default function Students() {
         </div>
         {/* How many admissions came in over a period — filters on the form's
             submission date, and the exports below carry the same range. */}
-        <div className="flex flex-col">
+        <div className="flex flex-col w-[148px] shrink-0">
           <label className="text-[10px] font-bold uppercase tracking-wider text-gray-400 mb-1 ml-1">Entered From</label>
           <input type="date" value={fromDate} onChange={e => setFromDate(e.target.value)}
-            className="py-2.5 px-3 border border-gray-200 rounded-xl text-sm font-semibold text-gray-700 bg-white focus:outline-none focus:border-[#933d18] focus:ring-2 focus:ring-[#933d18]/15" />
+            className="py-2.5 px-3 border border-gray-200 rounded-xl text-sm font-semibold text-gray-700 bg-white focus:outline-none focus:border-[#933d18] focus:ring-2 focus:ring-[#933d18]/15 w-full" />
         </div>
-        <div className="flex flex-col">
+        <div className="flex flex-col w-[148px] shrink-0">
           <label className="text-[10px] font-bold uppercase tracking-wider text-gray-400 mb-1 ml-1">To</label>
           <input type="date" value={toDate} onChange={e => setToDate(e.target.value)}
-            className="py-2.5 px-3 border border-gray-200 rounded-xl text-sm font-semibold text-gray-700 bg-white focus:outline-none focus:border-[#933d18] focus:ring-2 focus:ring-[#933d18]/15" />
+            className="py-2.5 px-3 border border-gray-200 rounded-xl text-sm font-semibold text-gray-700 bg-white focus:outline-none focus:border-[#933d18] focus:ring-2 focus:ring-[#933d18]/15 w-full" />
         </div>
         {(fromDate || toDate) && (
           <button onClick={() => { setFromDate(''); setToDate('') }}
-            className="py-2.5 px-3 text-xs font-bold text-gray-500 hover:text-[#933d18] underline">
+            className="py-2.5 text-xs font-bold text-gray-500 hover:text-[#933d18] underline whitespace-nowrap shrink-0">
             Clear dates
           </button>
         )}
@@ -885,21 +959,25 @@ export default function Students() {
 
       <StudentExportModal isOpen={exportOpen} onClose={() => setExportOpen(false)} students={filtered} meta={exportMeta()} />
 
-      {!loading && !lookup && activeReady && may('students.activate') && centerFilter !== 'all' && filtered.length > 0 && (() => {
-        const cName = centerList.find(c => c.id === centerFilter)?.center_name || 'this centre'
+      {!loading && canTick && filtered.length > 0 && (centerFilter !== 'all' || tickedList.length > 0) && (() => {
+        const cName = centerFilter === 'all' ? 'All centers' : centerList.find(c => c.id === centerFilter)?.center_name || 'this centre'
         const inactive = filtered.filter(s => s.is_active === false).length
+        const some = tickedList.length > 0
+        const target = some ? tickedList : filtered
+        const whose = some ? '' : ` of ${cName}`
         return (
           <div className="flex items-center justify-between gap-3 flex-wrap bg-white border border-gray-200 rounded-xl px-4 py-2.5">
             <p className="text-sm text-gray-700">
               <span className="font-semibold">{cName}</span> — {filtered.length} student{filtered.length === 1 ? '' : 's'} shown
               <span className="text-gray-400"> · {filtered.length - inactive} active · {inactive} inactive</span>
+              {some && <span className="font-bold text-[#933d18]"> · {tickedList.length} ticked</span>}
             </p>
             <div className="flex gap-2">
-              <Button size="sm" variant="secondary" disabled={bulkBusy} onClick={() => bulkActive(true, filtered, cName)}>
-                <Power size={13} className="text-emerald-600" /> Activate all
+              <Button size="sm" variant="secondary" disabled={bulkBusy} onClick={() => bulkActive(true, target, whose)}>
+                <Power size={13} className="text-emerald-600" /> {some ? `Activate (${tickedList.length})` : 'Activate all'}
               </Button>
-              <Button size="sm" variant="secondary" disabled={bulkBusy} onClick={() => bulkActive(false, filtered, cName)}>
-                <PowerOff size={13} className="text-red-500" /> Deactivate all
+              <Button size="sm" variant="secondary" disabled={bulkBusy} onClick={() => bulkActive(false, target, whose)}>
+                <PowerOff size={13} className="text-red-500" /> {some ? `Deactivate (${tickedList.length})` : 'Deactivate all'}
               </Button>
             </div>
           </div>
@@ -1042,9 +1120,16 @@ export default function Students() {
           </Tbody>
         </Table>
       ) : (
-        <Table>
+        <Table stickyScroll>
           <Thead>
             <tr>
+              {canTick && (
+                <Th className="w-10 !pr-0">
+                  <input type="checkbox" title="Tick all students shown" className="w-4 h-4 accent-[#933d18] cursor-pointer align-middle"
+                    checked={allTicked} ref={el => { if (el) el.indeterminate = tickedList.length > 0 && !allTicked }}
+                    onChange={() => setTicked(allTicked ? new Set() : new Set(filtered.map(s => s.id)))} />
+                </Th>
+              )}
               <Th>#</Th>
               <Th>Student Name</Th>
               <Th>Enrollment No</Th>
@@ -1056,16 +1141,23 @@ export default function Students() {
               {!lookup && <Th>Entered On</Th>}
               <Th>Status</Th>
               <Th>Courier</Th>
+              <Th>Documents</Th>
               <Th>Actions</Th>
             </tr>
           </Thead>
           <Tbody>
             {filtered.length === 0 ? (
-              <Tr><Td colSpan={lookup ? 10 : 12} className="text-center text-gray-400 py-12">
+              <Tr><Td colSpan={14} className="text-center text-gray-400 py-12">
                 {lookupReady ? 'No students found' : 'Search by at least two of: student name, father name, date of birth, enrollment no.'}
               </Td></Tr>
             ) : filtered.map((s, i) => (
-              <Tr key={s.id}>
+              <Tr key={s.id} className={canTick && ticked.has(s.id) ? 'bg-orange-50/60' : ''}>
+                {canTick && (
+                  <Td className="w-10 !pr-0">
+                    <input type="checkbox" className="w-4 h-4 accent-[#933d18] cursor-pointer align-middle" aria-label={`Tick ${s.student_name}`}
+                      checked={ticked.has(s.id)} onChange={() => toggleTick(s.id)} />
+                  </Td>
+                )}
                 <Td className="text-gray-400 text-xs w-10">{i + 1}</Td>
                 <Td>
                   <div className="flex items-center gap-2">
@@ -1097,10 +1189,11 @@ export default function Students() {
                 )}
                 <Td>
                   {/* On the RR tab the column reads the re-registration — which
-                      term to which, and where the request stands. */}
+                      term to which. The tab already says Complete or Pending;
+                      only a rejected request is named. */}
                   {onRR && rrTab === 'pending' && (reReg?.[s.id]?.status || 'Approved') === 'Approved' ? (
                     <span className="inline-block text-[10px] font-bold px-2 py-1 rounded-lg whitespace-nowrap bg-amber-50 text-amber-700">
-                      {nextTerm(s).currentLabel} → {nextTerm(s).nextLabel} · Due
+                      {shortTerm(nextTerm(s).currentLabel)} → {shortTerm(nextTerm(s).nextLabel)}
                     </span>
                   ) : onRR && reReg?.[s.id] ? (() => {
                     const rr = reReg[s.id]
@@ -1109,7 +1202,7 @@ export default function Students() {
                     return (
                       <span className={`inline-block text-[10px] font-bold px-2 py-1 rounded-lg whitespace-nowrap ${tone}`}
                         title={rr.requested_at ? `Requested ${formatDate(rr.requested_at)}` : ''}>
-                        {rr.from_term} → {rr.to_term} · {rr.status}
+                        {shortTerm(rr.from_term)} → {shortTerm(rr.to_term)}{rr.status === 'Rejected' ? ' · Rejected' : ''}
                       </span>
                     )
                   })() : <Badge status={s.status?.toLowerCase()}>{s.status || 'Pending'}</Badge>}
@@ -1118,123 +1211,22 @@ export default function Students() {
                   {/* Documents (and, for a Marksheet, which semesters) that have
                       gone by courier (Courier Details). */}
                   {courierLabel(courier?.[s.id]) ? (
-                    <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded-lg whitespace-nowrap bg-sky-50 text-sky-700"
+                    <button type="button" onClick={() => setCourierStudent(s)} disabled={!may('students.documents')}
+                      className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded-lg whitespace-nowrap bg-sky-50 text-sky-700 enabled:hover:bg-sky-100 enabled:cursor-pointer transition-colors"
                       title={courier[s.id].couriers.map(c =>
                         `${c.date ? formatDate(c.date) : '—'}${c.docs ? ` · ${c.docs}` : ''}${c.sems.length ? ` · Sem ${c.sems.join(', ')}` : ''}${c.tracking_no ? ` · ${c.tracking_no}` : ''}`).join('\n')}>
-                      <Truck size={11} /> {courierLabel(courier?.[s.id])}
-                    </span>
+                      <Truck size={11} /> {courierLabel(courier?.[s.id])} {may('students.documents') && <Eye size={11} />}
+                    </button>
                   ) : <span className="text-gray-300 text-xs">—</span>}
                 </Td>
                 <Td>
-                  <div className="flex gap-1">
-                    {may('students.edit') ? (
-                    <Button size="sm" variant="ghost" onClick={() => navigate(`/admin/students/edit/${s.id}`)}>
-                      <Edit size={14} />
-                    </Button>
-                    ) : (
-                    // Without Edit: the full record and documents, read-only.
-                    <Button size="sm" variant="ghost" onClick={() => navigate(`/admin/students/view/${s.id}`)} title="View student and documents">
-                      <Eye size={14} className="text-[#933d18]" />
-                    </Button>
-                    )}
-                    {may('students.documents') && (
-                    <>
-                    <Button size="sm" variant="ghost" onClick={() => handleDownload(s.id)} disabled={downloading === s.id} title="Download Admission Form PDF">
-                      <Download size={14} className={downloading === s.id ? 'animate-pulse text-[#933d18]' : 'text-gray-500'} />
-                    </Button>
-                    <Button size="sm" variant="ghost" onClick={() => handleAllDocuments(s.id)}
-                      disabled={downloading === `${s.id}-docs`} title="Download ALL uploaded documents (one per page)">
-                      <FolderDown size={14} className={downloading === `${s.id}-docs` ? 'animate-pulse text-[#933d18]' : 'text-gray-500'} />
-                    </Button>
-                    </>
-                    )}
-                    {/* Re-Registration — VERIFYING a pending request belongs to
-                        the Account Dept's Re-Registrations queue (the money
-                        step), so a pending one here is only a signpost, not a
-                        decision point. Raising one on the centre's behalf still
-                        works from here while there is a next term to raise it
-                        for. */}
-                    {s.status === 'Approved' && reReg !== null && (
-                      reReg[s.id]?.status === 'Pending' ? (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 bg-amber-50 px-2 py-1 rounded-lg whitespace-nowrap"
-                          title={`Re-Registration requested: ${reReg[s.id].from_term} → ${reReg[s.id].to_term} — verify it in Account Dept → Re-Registrations`}>
-                          <RefreshCw size={11} /> Re-Reg pending
-                        </span>
-                      ) : !nextTerm(s).atEnd && may('students.re_register') ? (
-                        <Button size="sm" variant="ghost" onClick={() => setReRegStudent(s)} title="Re-Registration">
-                          <RefreshCw size={14} className="text-gray-500" />
-                        </Button>
-                      ) : null
-                    )}
-                    {may('students.credentials') && (
-                    <Button size="sm" variant="ghost" onClick={() => setCredStudentId(s.id)} title="Login Credentials">
-                      <KeyRound size={14} className="text-gray-500" />
-                    </Button>
-                    )}
-                    {s.status === 'Approved' && (
-                      s.exam_forwarded_at ? (
-                        <span
-                          title="Forwarded to Exam Section"
-                          className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded-lg bg-emerald-50 text-emerald-600 border border-emerald-200"
-                        >
-                          <BadgeCheck size={12} /> Exam
-                        </span>
-                      ) : may('exam_section.admit_cards') ? (
-                        <Button size="sm" variant="ghost" onClick={() => forwardToExam(s)} title="Forward to Exam Section">
-                          <Send size={14} className="text-[#933d18]" />
-                        </Button>
-                      ) : null
-                    )}
-                    {s.status === 'Approved' && (
-                      <>
-                        {!isPhdProgram(s.programs?.program_name) && may('students.documents') && (
-                          <Button size="sm" variant="ghost" onClick={() => setRegCardStudent(s)}
-                            title="Registration Certificate — one per year of the course">
-                            <FileText size={14} className="text-indigo-600" />
-                          </Button>
-                        )}
-                        {may('students.documents') && (
-                        <Button size="sm" variant="ghost" onClick={() => handleCard(s.id, 'id')} disabled={!s.enrollment_no || downloading === `${s.id}-id`} title={s.enrollment_no ? 'Download ID Card' : 'ID card is issued after the Enrollment Number is generated'}>
-                          <CreditCard size={14} className={downloading === `${s.id}-id` ? 'animate-pulse text-[#933d18]' : 'text-emerald-600'} />
-                        </Button>
-                        )}
-                        {/* admit_card_released_at is the old single-flag release
-                            and stays untouched by the per-semester flow, so a
-                            student with issued semester cards but no flag would
-                            otherwise show no button at all — check both. */}
-                        {(s.admit_card_released_at || admitCards?.[s.id]?.length > 0) && (
-                          <Button size="sm" variant="ghost" onClick={() => setAdmitListStudent(s)} title="Admit Card — all issued semesters">
-                            <ClipboardList size={14} className="text-[#933d18]" />
-                          </Button>
-                        )}
-                        {s.exam_result_status && s.exam_result_status !== 'Pending' && (
-                          <Button size="sm" variant="ghost" onClick={() => setResultStudent(s)} title="View Result">
-                            <Award size={14} className={s.exam_result_status === 'Pass' ? 'text-emerald-600' : 'text-red-500'} />
-                          </Button>
-                        )}
-                      </>
-                    )}
-                    {activeReady && may('students.activate') && (
-                    <Button size="sm" variant="ghost" onClick={() => toggleActive(s)} title={s.is_active === false ? 'Activate Student (allow portal login)' : 'Deactivate Student (block portal login)'}>
-                      {s.is_active === false
-                        ? <Power size={14} className="text-emerald-600" />
-                        : <PowerOff size={14} className="text-gray-500" />}
-                    </Button>
-                    )}
-                    {may('students.hide') && (
-                    <Button size="sm" variant="ghost" onClick={() => toggleHide(s)} title={s.is_hidden ? 'Unhide Student' : 'Hide Student'}>
-                      {s.is_hidden
-                        ? <Eye size={14} className="text-emerald-600" />
-                        : <EyeOff size={14} className="text-gray-500" />}
-                    </Button>
-                    )}
-                    {may('students.delete') && (
-                    <Button size="sm" variant="ghost" onClick={() => { setRefundOnDelete(false); setDeleteTarget(s) }} title="Delete Student">
-                      <Trash2 size={14} className="text-red-500" />
-                    </Button>
-                    )}
-                  </div>
+                  <button type="button" onClick={() => setDocsStudent(s)} disabled={!docLinks(s).length && !may('students.documents')}
+                    title="Every document of this student"
+                    className="inline-flex items-center gap-1 text-xs font-bold px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
+                    <FileText size={13} /> Documents
+                  </button>
                 </Td>
+                <Td><ActionMenu items={actionsFor(s)} /></Td>
               </Tr>
             ))}
           </Tbody>
@@ -1281,6 +1273,14 @@ export default function Students() {
 
       {regCardStudent && (
         <RegistrationCardModal student={regCardStudent} onClose={() => setRegCardStudent(null)} actionLabel={searchOnly ? 'Download' : 'Generate'} showFee={!searchOnly} />
+      )}
+
+      {docsStudent && (
+        <StudentDocsModal student={docsStudent} links={docLinks(docsStudent)} showFiles={may('students.documents')} onClose={() => setDocsStudent(null)} />
+      )}
+
+      {courierStudent && courier?.[courierStudent.id] && (
+        <CourierDocsModal student={courierStudent} entry={courier[courierStudent.id]} onClose={() => setCourierStudent(null)} />
       )}
 
       {admitListStudent && (

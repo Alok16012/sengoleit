@@ -4,7 +4,7 @@ import { formatDate } from './formatDate'
 
 // Every uploaded document, in the order an office file is assembled.
 // Fields that accept several files hold them comma-joined.
-const DOCS = [
+export const UPLOADED_DOCS = [
   ['photo_url', 'Passport Photo'],
   ['signature_url', 'Signature'],
   ['aadhar_url', 'Aadhar Card (Front)'],
@@ -29,11 +29,14 @@ const isPdf = (url) => /\.pdf(\?|$)/i.test(String(url))
 // merged in the browser without a PDF library, so they are listed at the end
 // with links to open and print separately (rather than silently printing a
 // blank page).
-export function generateAllDocumentsPDF(s) {
+//
+// `only` — one field of UPLOADED_DOCS — makes the sheet for that document alone.
+export function generateAllDocumentsPDF(s, only = null) {
   // The student must already have signed URLs — pass the row through
   // resolveStudentDocUrls first, otherwise the private-bucket links 404.
   const items = []
-  for (const [field, label] of DOCS) {
+  for (const [field, label] of UPLOADED_DOCS) {
+    if (only && field !== only) continue
     const raw = s[field]
     if (!raw) continue
     const parts = String(raw).split(',').map(p => p.trim()).filter(Boolean)
@@ -44,6 +47,11 @@ export function generateAllDocumentsPDF(s) {
 
   if (!items.length) {
     alert('This student has no uploaded documents yet.')
+    return
+  }
+  // A single upload that is itself a PDF needs no sheet around it.
+  if (only && items.length === 1 && isPdf(items[0].url)) {
+    window.open(items[0].url, '_blank', 'noopener')
     return
   }
 
@@ -114,7 +122,7 @@ export function generateAllDocumentsPDF(s) {
 <body>
   <div class="no-print" style="text-align:center;padding:14px 0 4px;">
     <button onclick="window.print()" style="background:${BRAND};color:#fff;border:none;padding:10px 32px;border-radius:6px;font-size:13px;font-weight:700;cursor:pointer;">
-      ⬇ Download / Print All Documents
+      ⬇ Download / Print${only ? '' : ' All Documents'}
     </button>
     <p style="font-size:11px;color:#555;margin-top:6px;">
       ${images.length} document${images.length === 1 ? '' : 's'} — one per page${pdfs.length ? ` · ${pdfs.length} PDF attachment${pdfs.length === 1 ? '' : 's'} listed at the end` : ''}

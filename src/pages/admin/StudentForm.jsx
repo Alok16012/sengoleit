@@ -555,12 +555,15 @@ export default function StudentForm({ viewOnly = false }) {
   // Edit: the centre the student was saved under, and which of its old
   // centre's coupons to take off when the admin moves it elsewhere.
   const [savedCenterId, setSavedCenterId] = useState(null)
+  const [savedCourse, setSavedCourse] = useState(null)   // Edit: course, session and number as saved
   const [dropCoupons, setDropCoupons] = useState({ admission: true, course: true })
   // A center/super-center may edit their own student only while it is still
   // actionable on their side: freshly Pending, or sent back for correction
   // (Hold but not yet document-verified). Once it's forwarded to Account
   // (doc-verified), approved or rejected, the form is view-only for them.
-  const ownerCanEdit = form.status === 'Pending' || (form.status === 'Hold' && !form.doc_verified_at)
+  // Its own student, saved but not yet forwarded: a centre may change all of it.
+  const centerDraftEdit = isEdit && role === 'center' && form.status === 'Pending' && !form.forwarded_at
+  const ownerCanEdit = (role === 'center' ? centerDraftEdit : form.status === 'Pending') || (form.status === 'Hold' && !form.doc_verified_at)
   const isReadOnly = isEdit && (viewOnly || (!isAdmin && !ownerCanEdit))
   // Edit by the admin that moves the student to another centre while it still
   // carries the old centre's coupon(s). Not offered after approval — the fee
@@ -660,7 +663,8 @@ export default function StudentForm({ viewOnly = false }) {
       supabase.from('programs').select('id, program_name, course_code, department_id, programme_type_id, semester_year, duration, complete_duration').order('program_name'),
       supabase.from('departments').select('id, name').order('name'),
       supabase.from('centers').select('id, center_name, center_code').order('center_name'),
-      supabase.from('academic_sessions').select('*').order('session_name'),
+      // Oldest session first, by date: by name, January 2027 came before July 2025.
+      supabase.from('academic_sessions').select('*').order('start_date', { ascending: true, nullsFirst: false }).order('session_name'),
       supabase.from('study_modes').select('id, mode_name').order('mode_name'),
       supabase.from('boards').select('id, name, type').order('name'),
       supabase.from('countries').select('id, country_name').order('country_name'),
@@ -720,6 +724,10 @@ export default function StudentForm({ viewOnly = false }) {
           })
       }
     })
+    if (isEdit && role === 'center' && user?.email) {
+      supabase.from('centers').select('entry_types').eq('email', user.email).maybeSingle()
+        .then(({ data: et }) => setMyEntryTypes(et?.entry_types || null))
+    }
     if (isEdit) {
       supabase.from('students').select('*').eq('id', id).single()
         .then(async ({ data }) => {
@@ -729,6 +737,7 @@ export default function StudentForm({ viewOnly = false }) {
           const resolved = await resolveStudentDocUrls(data)
           setForm(prev => ({ ...prev, ...resolved }))
           setSavedCenterId(data.center_id || null)
+          setSavedCourse({ programme_id: data.programme_id, session_id: data.session_id, semester_year: data.semester_year, admission_number: data.admission_number })
         })
     }
   }, [id])
@@ -1062,7 +1071,10 @@ export default function StudentForm({ viewOnly = false }) {
     return prog?.semester_year === 'Year' ? `${ordinal(Math.ceil(n / 2))} Year` : `${ordinal(n)} Semester`
   }
   // Entry semester is fixed by the program, so lock the field for center entries.
-  const semesterLocked = !isAdmin && !isEdit && !!form.programme_id
+  const semesterLocked = !isAdmin && (!isEdit || centerDraftEdit) && !!form.programme_id
+  // A Course Coupon is minted for one programme, and only the university can
+  // take it off — so a centre cannot carry it over to another course.
+  const courseHeldByCoupon = centerDraftEdit && !!form.course_coupon_code
 
   // `append` (used by multi-file fields like marksheets) keeps existing uploads
   // and stores all URLs comma-joined in the same column; otherwise it replaces.
@@ -1432,6 +1444,33 @@ export default function StudentForm({ viewOnly = false }) {
     } else if (isEdit) {
       ;['fee_sharing_pct', 'original_fee', 'center_share', 'university_payable']
         .forEach(k => delete payload[k])
+      // A centre moved its own un-forwarded student to another course or
+      // session: the fee recorded at entry was the old course's. The sharing
+      // rate stays the one frozen then.
+      if (centerDraftEdit && savedCourse
+        && ['programme_id', 'session_id', 'semester_year'].some(k => (payload[k] || '') !== (savedCourse[k] || ''))) {
+        try {
+          const snap = await computeCumulativeCourseFee({
+            programme_id: payload.programme_id,
+            session_id: payload.session_id,
+            semester_year: payload.semester_year,
+            semYear: progSemYear,
+            duration: progDuration,
+            programName: selectedProgram?.program_name,
+            center_id: payload.center_id,
+            sharing_pct: form.fee_sharing_pct,
+          })
+          payload.original_fee       = snap.grossFee
+          payload.center_share       = snap.centerShare
+          payload.university_payable = snap.courseFee
+        } catch { /* the forward works the fee out again in any case */ }
+      }
+      // Another session re-writes the year inside the application number, and
+      // that number may already be someone else's.
+      if (centerDraftEdit && payload.admission_number && payload.admission_number !== savedCourse?.admission_number) {
+        const m = String(payload.admission_number).match(/^(.*-)(\d+)$/)
+        if (m) payload.admission_number = await findFreeNumber('admission_number', n => `${m[1]}${String(n).padStart(m[2].length, '0')}`, Number(m[2]))
+      }
     }
 
     // An admin correcting Entered On. created_at was stripped above with the
@@ -1784,7 +1823,7 @@ export default function StudentForm({ viewOnly = false }) {
                   placeholder="Select Department"
                   value={form.department_id}
                   onChange={handleDepartmentChange}
-                  disabled={isReadOnly || isLocked('department_id')}
+                  disabled={isReadOnly || courseHeldByCoupon || isLocked('department_id')}
                   options={filteredDepartments.map(d => ({ id: d.id, label: d.name }))}
                 />
                 <SearchSelect
@@ -1792,10 +1831,15 @@ export default function StudentForm({ viewOnly = false }) {
                   placeholder="Select Program"
                   value={form.programme_id}
                   onChange={handleProgramChange}
-                  disabled={isReadOnly || isLocked('department_id')}
+                  disabled={isReadOnly || courseHeldByCoupon || isLocked('department_id')}
                   options={filteredPrograms.map(p => ({ id: p.id, label: p.program_name }))}
                 />
               </div>
+              {courseHeldByCoupon && (
+                <p className="text-xs text-amber-700 -mt-2">
+                  Course Coupon <b className="font-mono">{form.course_coupon_code}</b> is applied for this course, so the course cannot be changed. Ask the university to remove the coupon first.
+                </p>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <Input label="Course Code" value={form.course_code} onChange={set('course_code')} readOnly={isReadOnly || isLocked('course_code')} />
                 <Select label={semesterLocked ? 'Semester / Year * (entry semester)' : 'Semester / Year *'} value={form.semester_year} onChange={set('semester_year')} disabled={isReadOnly || isLocked('semester_year') || semesterLocked} required>

@@ -8,6 +8,7 @@ import Button from '../../components/ui/Button'
 import { Plus, Search, Download, Send, PencilLine } from 'lucide-react'
 import { fetchReRegistrations, nextTerm, reRegBlocker } from '../../utils/reRegistration'
 import { admitCardsForMany } from '../../utils/semesterAdmitCards'
+import ForwardStudentModal from '../../components/ForwardStudentModal'
 import { fetchDeclaredSemesters } from '../../utils/semesterResults'
 import { generateStudentPDF } from '../../utils/generateStudentPDF'
 import { resolveStudentDocUrls } from '../../utils/resolveStudentDocs'
@@ -66,6 +67,7 @@ export default function CenterStudents() {
   const [admitCards, setAdmitCards] = useState({})
   const [results, setResults] = useState({})
   const [myCenterId, setMyCenterId] = useState(null)
+  const [forwardStudent, setForwardStudent] = useState(null)   // whose "Forward?" window is open
   const { user } = useAuth()
   // The header search bar lands here as ?q=… — adopt it as the list filter.
   const location = useLocation()
@@ -99,7 +101,7 @@ export default function CenterStudents() {
     setLoading(true)
     const { data } = await supabase
       .from('students')
-      .select('id, student_name, enrollment_no, admission_number, mobile_no, gender, status, remarks, doc_verified_at, forwarded_at, semester_year, fee_collected, coupon_discount, course_coupon_discount, fee_sharing_pct, center_id, programme_id, session_id, programs(program_name, duration, semester_year), academic_sessions(session_name)')
+      .select('id, student_name, enrollment_no, admission_number, mobile_no, gender, status, remarks, doc_verified_at, forwarded_at, semester_year, fee_collected, coupon_discount, course_coupon_discount, course_coupon_code, fee_sharing_pct, center_id, programme_id, session_id, programs(program_name, duration, semester_year), academic_sessions(session_name), centers(id, center_name, virtual_balance, is_staging)')
       .eq('center_id', centerId)
       .order('created_at', { ascending: false })
     setData(data || [])
@@ -226,6 +228,14 @@ export default function CenterStudents() {
                         <span className="text-xs ml-1 text-[#933d18]">Correct</span>
                       </Button>
                     )}
+                    {/* Not forwarded yet: the whole form is still the centre's
+                        to change. Forwarding closes it. */}
+                    {stageOf(s) === 'Pending' && (
+                      <Button size="sm" variant="ghost" onClick={() => navigate(`/center/students/edit/${s.id}`)} title="Edit the application">
+                        <PencilLine size={13} className="text-blue-600" />
+                        <span className="text-xs ml-1 text-blue-600">Edit</span>
+                      </Button>
+                    )}
                     <Button
                       size="sm"
                       variant="ghost"
@@ -235,8 +245,8 @@ export default function CenterStudents() {
                     >
                       <Download size={14} className={downloading === s.id ? 'animate-pulse text-[#933d18]' : 'text-gray-500'} />
                     </Button>
-                    {s.status === 'Pending' && !s.forwarded_at && (
-                      <Button size="sm" variant="ghost" onClick={() => navigate('/center/reports/pending')} title="Forward to Document Dept.">
+                    {s.status === 'Pending' && !s.forwarded_at && !s.centers?.is_staging && (
+                      <Button size="sm" variant="ghost" onClick={() => setForwardStudent(s)} title="Forward to Document Dept.">
                         <Send size={13} className="text-[#933d18]" />
                         <span className="text-xs ml-1 text-[#933d18]">Forward</span>
                       </Button>
@@ -286,6 +296,10 @@ export default function CenterStudents() {
         </Table>
       )}
 
+      {forwardStudent && (
+        <ForwardStudentModal student={forwardStudent} onClose={() => setForwardStudent(null)}
+          onDone={() => { setForwardStudent(null); fetchStudents(myCenterId) }} />
+      )}
     </div>
   )
 }

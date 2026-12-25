@@ -3,7 +3,7 @@ import { computeSemesterFeeStatus } from './courseFee'
 import { recordFeeDeduction } from './feeLedger'
 import { admitCardsForMany } from './semesterAdmitCards'
 import { fetchDeclaredSemesters } from './semesterResults'
-import { examEndDateFor } from './examSettings'
+import { examEndDateFor, fetchExamEndDates } from './examSettings'
 
 // Re-Registration — moving a student into their next semester / year.
 // The centre raises the request, and the fee is held from its wallet there and
@@ -66,6 +66,24 @@ export function reRegState(student, { reReg, endDates, admitCards, results } = {
   if (end && new Date(end) > new Date()) return 'waiting'
   if (reRegBlocker(student, { admitCards, results })) return 'blocked'
   return 'due'
+}
+
+// Has the student finished the course: every semester's result declared, none
+// of them a Fail. A lateral entry has no results for the semesters it skipped,
+// so its own first semester is where the count starts.
+export function courseComplete(student, results) {
+  const total = Number(student?.programs?.duration) || 0
+  if (student?.status !== 'Approved' || !total || !results) return false
+  const passed = n => {
+    const st = String(results[`${student.id}__${n}`]?.status || '')
+    return !!st && st !== 'Pending' && !/fail/i.test(st)
+  }
+  let from = 1
+  if (/lateral|\(\s*l\.?\s*e\.?\s*\)/i.test(student.programs?.program_name || '')) {
+    while (from < total && !results[`${student.id}__${from}`]) from++
+  }
+  for (let n = from; n <= total; n++) if (!passed(n)) return false
+  return true
 }
 
 // Why this student cannot be re-registered yet, or null when they can.
@@ -263,10 +281,15 @@ export async function requestReRegistration({ student, remarks }) {
   // money moves — re-check here rather than trust the screen it was raised
   // from, since a stale list is enough to take a fee for a term the student
   // has not finished.
-  const [admitCards, results] = await Promise.all([
+  const [admitCards, results, endDates] = await Promise.all([
     admitCardsForMany([student.id]),
     fetchDeclaredSemesters([student.id]),
+    fetchExamEndDates([student.session_id]),
   ])
+  const end = examEndDateFor(student, endDates)
+  if (end && new Date(end) > new Date()) {
+    return { error: { message: `The ${t.currentLabel} exams are not over yet. A student can be re-registered only after the term's exams end and its result is declared.` } }
+  }
   const blocked = reRegBlocker(student, { admitCards, results })
   if (blocked) {
     return { error: { message: `${blocked.label}. A student can be re-registered only after the Exam Section has issued the current semester's admit card and declared its result.` } }

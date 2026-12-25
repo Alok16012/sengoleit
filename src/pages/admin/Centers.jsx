@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase, supabaseAdmin } from '../../lib/supabase'
 import { Table, Thead, Tbody, Th, Td, Tr } from '../../components/ui/Table'
 import PageHeader from '../../components/ui/PageHeader'
@@ -23,7 +23,11 @@ export default function Centers() {
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
-  const [superFilter, setSuperFilter] = useState('all')   // 'all' | super center id
+  // 'all' | super center id — kept in the address, so the count on the Super
+  // Centers page can open this list already narrowed to that super center.
+  const [params, setParams] = useSearchParams()
+  const superFilter = params.get('super') || 'all'
+  const setSuperFilter = v => setParams(v === 'all' ? {} : { super: v }, { replace: true })
   const [centerFilter, setCenterFilter] = useState('all') // 'all' | center id
   const [visiblePasswords, setVisiblePasswords] = useState({})
   const [editingPassword, setEditingPassword] = useState({})
@@ -235,28 +239,28 @@ export default function Centers() {
         title="Centers"
         subtitle={subtitle}
         action={may('centers.add') ? { label: <><Plus size={15} /> Add Center</>, onClick: () => navigate('/admin/centers/new') } : undefined}
-      />
-
-      <div className="flex gap-1 mb-4 bg-gray-100 p-1 rounded-xl w-fit">
-        {[
-          { key: 'all', label: 'All', count: scoped.length },
-          { key: 'verified', label: 'Verified', count: verifiedCount },
-          { key: 'unverified', label: 'Not Verified', count: unverifiedCount },
-        ].map(t => (
-          <button
-            key={t.key}
-            onClick={() => setStatusFilter(t.key)}
-            className={`relative px-4 py-2 rounded-lg text-sm font-semibold transition-all ${
-              statusFilter === t.key ? 'bg-white text-[#933d18] shadow-sm border border-gray-200' : 'text-gray-500 hover:text-gray-700'
-            }`}
-          >
-            {t.label}
-            {t.count > 0 && (
-              <span className={`ml-2 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full ${t.key === 'verified' ? 'bg-emerald-500' : t.key === 'unverified' ? 'bg-amber-500' : 'bg-gray-400'}`}>{t.count}</span>
-            )}
-          </button>
-        ))}
-      </div>
+      >
+        <div className="flex gap-1 bg-gray-100 p-1 rounded-xl w-fit">
+          {[
+            { key: 'all', label: 'All', count: scoped.length },
+            { key: 'verified', label: 'Verified', count: verifiedCount },
+            { key: 'unverified', label: 'Not Verified', count: unverifiedCount },
+          ].map(t => (
+            <button
+              key={t.key}
+              onClick={() => setStatusFilter(t.key)}
+              className={`relative px-4 py-2 rounded-lg text-sm font-semibold transition-all ${
+                statusFilter === t.key ? 'bg-white text-[#933d18] shadow-sm border border-gray-200' : 'text-gray-500 hover:text-gray-700'
+              }`}
+            >
+              {t.label}
+              {t.count > 0 && (
+                <span className={`ml-2 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full ${t.key === 'verified' ? 'bg-emerald-500' : t.key === 'unverified' ? 'bg-amber-500' : 'bg-gray-400'}`}>{t.count}</span>
+              )}
+            </button>
+          ))}
+        </div>
+      </PageHeader>
 
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <div className="relative max-w-sm flex-1 min-w-[200px]">
@@ -273,7 +277,7 @@ export default function Centers() {
           <select
             value={superFilter}
             onChange={e => { setSuperFilter(e.target.value); setCenterFilter('all'); setStatusFilter('all') }}
-            className="py-2.5 px-3 border border-gray-200 rounded-xl text-sm font-semibold text-gray-700 bg-white focus:outline-none focus:border-[#933d18] focus:ring-2 focus:ring-[#933d18]/15 cursor-pointer min-w-[180px]"
+            className="py-2.5 px-3 border border-gray-200 rounded-xl text-sm font-semibold text-gray-700 bg-white focus:outline-none focus:border-[#933d18] focus:ring-2 focus:ring-[#933d18]/15 cursor-pointer w-[200px]"
           >
             <option value="all">All Super Centers</option>
             {superCenters.map(s => (
@@ -288,7 +292,7 @@ export default function Centers() {
           <select
             value={centerFilter}
             onChange={e => { setCenterFilter(e.target.value); setStatusFilter('all') }}
-            className="py-2.5 px-3 border border-gray-200 rounded-xl text-sm font-semibold text-gray-700 bg-white focus:outline-none focus:border-[#933d18] focus:ring-2 focus:ring-[#933d18]/15 cursor-pointer min-w-[180px]"
+            className="py-2.5 px-3 border border-gray-200 rounded-xl text-sm font-semibold text-gray-700 bg-white focus:outline-none focus:border-[#933d18] focus:ring-2 focus:ring-[#933d18]/15 cursor-pointer w-[200px]"
           >
             <option value="all">All Centers</option>
             {scoped.map(c => (
@@ -331,7 +335,7 @@ export default function Centers() {
       {loading ? (
         <div className="flex items-center justify-center py-20 text-gray-400 text-sm">Loading...</div>
       ) : (
-        <Table>
+        <Table stickyScroll>
           <Thead>
             <tr>
               <Th>#</Th>

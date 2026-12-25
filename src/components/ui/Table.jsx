@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 // Press and drag anywhere on a wide table to scroll it sideways — the cursor
 // is an arrow, not the text cursor, and a grabbing hand while dragging.
@@ -6,9 +6,27 @@ import { useRef } from 'react'
 // click (no drag) still clicks; text can still be copied with a double-click.
 const INTERACTIVE = 'button, a, input, select, textarea, label, [role="button"], [contenteditable="true"]'
 
-export function Table({ children, className = '' }) {
+// `stickyScroll` keeps a sideways scroll bar at the bottom of the SCREEN: on a
+// long list the table's own bar is below the last row, out of sight.
+export function Table({ children, className = '', stickyScroll = false }) {
   const box = useRef(null)
+  const bar = useRef(null)
+  const [wide, setWide] = useState(0)     // the table's full width, 0 when it all fits
   const drag = useRef(null)
+
+  useEffect(() => {
+    const el = box.current
+    if (!stickyScroll || !el) return
+    const measure = () => setWide(el.scrollWidth > el.clientWidth + 1 ? el.scrollWidth : 0)
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    ro.observe(el.firstElementChild)
+    return () => ro.disconnect()
+  }, [stickyScroll])
+
+  // Each follows the other. Setting an equal scrollLeft fires no event, so the
+  // two do not chase each other.
+  const follow = (from, to) => { if (from.current && to.current) to.current.scrollLeft = from.current.scrollLeft }
 
   function onMouseDown(e) {
     const el = box.current
@@ -42,10 +60,22 @@ export function Table({ children, className = '' }) {
     window.addEventListener('mouseup', up)
   }
 
-  return (
-    <div ref={box} onMouseDown={onMouseDown}
-      className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-x-auto cursor-default">
+  const table = (
+    <div ref={box} onMouseDown={onMouseDown} onScroll={stickyScroll ? () => follow(box, bar) : undefined}
+      className={`bg-white rounded-2xl shadow-sm border border-gray-100 overflow-x-auto cursor-default ${stickyScroll ? 'no-scrollbar' : ''}`}>
       <table className={`min-w-full ${className}`}>{children}</table>
+    </div>
+  )
+  if (!stickyScroll) return table
+  return (
+    <div>
+      {table}
+      {wide > 0 && (
+        <div ref={bar} onScroll={() => follow(bar, box)}
+          className="table-scrollbar sticky bottom-0 z-10 overflow-x-scroll overflow-y-hidden bg-gray-50 border-t border-gray-200">
+          <div style={{ width: wide, height: 1 }} />
+        </div>
+      )}
     </div>
   )
 }

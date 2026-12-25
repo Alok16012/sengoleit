@@ -5,7 +5,13 @@ import PageHeader from '../../components/ui/PageHeader'
 import Input, { Select, Textarea } from '../../components/ui/Input'
 import Button from '../../components/ui/Button'
 import FormSection from '../../components/ui/FormSection'
+import { fetchAllRows } from '../../utils/fetchAllRows'
+import { nextCourseCode, sameCode } from '../../utils/courseCode'
 import { BookOpen, Settings, IndianRupee, FileText } from 'lucide-react'
+
+// Every program's code — what "not used yet" is measured against.
+const fetchCodes = () => fetchAllRows(() => supabase.from('programs')
+  .select('id, program_name, course_code, department_id').order('id'))
 
 const emptyForm = {
   program_name: '', course_code: '', enrollment_code: '', short_name: '',
@@ -25,6 +31,11 @@ export default function ProgramForm() {
   const [studyModes, setStudyModes] = useState([])
   const [modesOfStudy, setModesOfStudy] = useState([])
   const [loading, setLoading] = useState(false)
+  // The Course Code filled in for the chosen department. While the field still
+  // holds it, changing the department changes it too; a typed code is kept.
+  const [autoCode, setAutoCode] = useState('')
+  const [codes, setCodes] = useState([])
+  const [savedCode, setSavedCode] = useState('')
   const isEdit = Boolean(id)
 
   useEffect(() => {
@@ -43,11 +54,42 @@ export default function ProgramForm() {
     })
     if (isEdit) {
       supabase.from('programs').select('*').eq('id', id).single()
-        .then(({ data }) => { if (data) setForm(prev => ({ ...prev, ...data })) })
+        .then(({ data }) => { if (data) { setForm(prev => ({ ...prev, ...data })); setSavedCode(data.course_code || '') } })
     }
+    fetchCodes().then(({ data }) => setCodes(data || []))
   }, [id])
 
   const set = (key) => (e) => setForm(f => ({ ...f, [key]: e.target.value }))
+
+  async function handleDepartment(e) {
+    const department_id = e.target.value
+    setForm(f => ({ ...f, department_id }))
+    if (isEdit) return
+    // Chosen before the codes had loaded: wait for them rather than skip.
+    const list = codes.length ? codes : (await fetchCodes()).data || []
+    const next = nextCourseCode(list, department_id)
+    // Not if the department was changed again, or a code typed, meanwhile.
+    setForm(f => (f.department_id === department_id && (!f.course_code.trim() || f.course_code === autoCode)
+      ? { ...f, course_code: next } : f))
+    setAutoCode(next)
+  }
+
+  // A Course Code belongs to one program. Read again at save time, in case
+  // another program took it while this form was open. True when it is free.
+  async function courseCodeFree() {
+    const code = sameCode(form.course_code)
+    if (!code || (isEdit && code === sameCode(savedCode))) return true
+    const { data, error } = await fetchCodes()
+    if (error) { alert('Could not check the Course Code, so nothing was saved:\n\n' + error.message); return false }
+    setCodes(data || [])
+    const other = (data || []).find(p => p.id !== id && sameCode(p.course_code) === code)
+    if (!other) return true
+    const next = nextCourseCode(data, form.department_id)
+    alert(`Course Code ${form.course_code} is already used by "${other.program_name}".`
+      + (next ? `\n\nThe next free code is ${next}.` : ''))
+    if (next && !isEdit) { setForm(f => ({ ...f, course_code: next })); setAutoCode(next) }
+    return false
+  }
 
   function validate() {
     if (form.course_code && form.enrollment_code && form.course_code === form.enrollment_code) {
@@ -61,6 +103,7 @@ export default function ProgramForm() {
     e.preventDefault()
     if (!validate()) { setLoading(false); return }
     setLoading(true)
+    if (!(await courseCodeFree())) { setLoading(false); return }
     const payload = { ...form }
     delete payload.id; delete payload.created_at; delete payload.updated_at
     const nullFields = ['university_id', 'department_id', 'programme_type_id', 'mode_id', 'mode_of_study_id']
@@ -99,7 +142,11 @@ export default function ProgramForm() {
             <Input label="Short Name" placeholder="E.g. B.Tech" value={form.short_name} onChange={set('short_name')} />
           </div>
           <div className="grid grid-cols-3 gap-4">
-            <Input label="Course Code" placeholder="E.g. SET101" value={form.course_code} onChange={set('course_code')} />
+            <Input label="Course Code" placeholder="E.g. SET101" value={form.course_code} onChange={set('course_code')}
+              hint={isEdit ? undefined : autoCode && form.course_code === autoCode
+                ? 'Next free code of this department'
+                : form.department_id && !autoCode ? 'This department has no codes yet — type the first one'
+                : 'Fills in when you choose the Department'} />
             <Input label="Enrollment Code *" placeholder="E.g. PUCCC" value={form.enrollment_code} onChange={set('enrollment_code')} />
             <Input label="Specialisation" placeholder="E.g. Computer Science" value={form.stream} onChange={set('stream')} />
           </div>
@@ -111,7 +158,7 @@ export default function ProgramForm() {
               <option value="">Select University</option>
               {universities.map(u => <option key={u.id} value={u.id}>{u.university_name}</option>)}
             </Select>
-            <Select label="Department" value={form.department_id} onChange={set('department_id')}>
+            <Select label="Department" value={form.department_id} onChange={handleDepartment}>
               <option value="">Select Department</option>
               {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
             </Select>

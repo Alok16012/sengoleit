@@ -8,6 +8,7 @@ import Button from '../../components/ui/Button'
 import Badge from '../../components/ui/Badge'
 import { Edit, Trash2, Plus, Search, Eye, EyeOff, Save, Pencil, ToggleLeft, ToggleRight, Check } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
+import { fetchAllRows } from '../../utils/fetchAllRows'
 
 const APPROVAL_COLORS = {
   pending: 'bg-amber-50 text-amber-700 border border-amber-200',
@@ -18,6 +19,7 @@ const APPROVAL_COLORS = {
 export default function SuperCenters() {
   const { may } = useAuth()
   const [data, setData] = useState([])
+  const [centerCount, setCenterCount] = useState({})   // super center id -> how many centers
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
@@ -31,12 +33,18 @@ export default function SuperCenters() {
 
   async function fetchData() {
     setLoading(true)
-    const { data, error } = await supabase
-      .from('centers')
-      .select('*, states:state_id(state_name), fee_sharing, commission')
-      .eq('center_type', 'super_center')
-      .order('created_at', { ascending: false })
+    const [{ data, error }, kids] = await Promise.all([
+      supabase.from('centers')
+        .select('*, states:state_id(state_name), fee_sharing, commission')
+        .eq('center_type', 'super_center')
+        .order('created_at', { ascending: false }),
+      fetchAllRows(() => supabase.from('centers')
+        .select('id, super_center_id').eq('center_type', 'center').order('id')),
+    ])
     if (error) console.error('SuperCenters fetch error:', error)
+    const n = {}
+    for (const c of kids.data || []) if (c.super_center_id) n[c.super_center_id] = (n[c.super_center_id] || 0) + 1
+    setCenterCount(kids.error ? null : n)
     setData(data || [])
     setLoading(false)
   }
@@ -154,39 +162,36 @@ export default function SuperCenters() {
         title="Super Centers"
         subtitle={`${data.length} super centers`}
         action={may('super_centers.add') ? { label: <><Plus size={15} /> Add Super Center</>, onClick: () => navigate('/admin/super-centers/new') } : undefined}
-      />
-
-      <div className="flex gap-1 mb-4 bg-gray-100 p-1 rounded-xl w-fit">
-        {[
-          { key: 'all', label: 'All', count: data.length },
-          { key: 'verified', label: 'Verified', count: verifiedCount },
-          { key: 'unverified', label: 'Not Verified', count: unverifiedCount },
-        ].map(t => (
-          <button
-            key={t.key}
-            onClick={() => setStatusFilter(t.key)}
-            className={`relative px-4 py-2 rounded-lg text-sm font-semibold transition-all ${
-              statusFilter === t.key ? 'bg-white text-[#933d18] shadow-sm border border-gray-200' : 'text-gray-500 hover:text-gray-700'
-            }`}
-          >
-            {t.label}
-            {t.count > 0 && (
-              <span className={`ml-2 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full ${t.key === 'verified' ? 'bg-emerald-500' : t.key === 'unverified' ? 'bg-amber-500' : 'bg-gray-400'}`}>{t.count}</span>
-            )}
-          </button>
-        ))}
-      </div>
-
-      <div className="mb-4 flex items-center gap-3 flex-wrap">
-      <div className="relative max-w-sm flex-1 min-w-[220px]">
-        <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-        <input
-          className="w-full pl-9 pr-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-[#933d18] focus:ring-2 focus:ring-[#933d18]/15 bg-white"
-          placeholder="Search super centers..."
-          value={search}
-          onChange={e => setSearch(e.target.value)}
-        />
-      </div>
+      >
+        <div className="flex gap-1 bg-gray-100 p-1 rounded-xl w-fit">
+          {[
+            { key: 'all', label: 'All', count: data.length },
+            { key: 'verified', label: 'Verified', count: verifiedCount },
+            { key: 'unverified', label: 'Not Verified', count: unverifiedCount },
+          ].map(t => (
+            <button
+              key={t.key}
+              onClick={() => setStatusFilter(t.key)}
+              className={`relative px-4 py-2 rounded-lg text-sm font-semibold transition-all ${
+                statusFilter === t.key ? 'bg-white text-[#933d18] shadow-sm border border-gray-200' : 'text-gray-500 hover:text-gray-700'
+              }`}
+            >
+              {t.label}
+              {t.count > 0 && (
+                <span className={`ml-2 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full ${t.key === 'verified' ? 'bg-emerald-500' : t.key === 'unverified' ? 'bg-amber-500' : 'bg-gray-400'}`}>{t.count}</span>
+              )}
+            </button>
+          ))}
+        </div>
+        <div className="relative max-w-sm flex-1 min-w-[220px]">
+          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+          <input
+            className="w-full pl-9 pr-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-[#933d18] focus:ring-2 focus:ring-[#933d18]/15 bg-white"
+            placeholder="Search super centers..."
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+          />
+        </div>
         {/* The login e-mail goes out; the generated password deliberately does
             not — an exported file is passed around far more freely than this
             screen, and nothing here needs the password to be readable. */}
@@ -199,6 +204,7 @@ export default function SuperCenters() {
           columns={[
             { header: 'Super Center Name', value: c => c.center_name || '' },
             { header: 'Code', value: c => c.center_code || '' },
+            { header: 'Centers', value: c => centerCount ? centerCount[c.id] || 0 : '' },
             { header: 'Login ID', value: c => c.email || '' },
             { header: 'Contact Person', value: c => c.contact_person || '' },
             { header: 'Phone', value: c => c.phone || c.contact_mobile || '' },
@@ -208,17 +214,18 @@ export default function SuperCenters() {
             { header: 'Approval', value: c => c.approval_status || 'Pending' },
             { header: 'Status', value: c => c.status || 'Pending' },
           ]} />
-      </div>
+      </PageHeader>
 
       {loading ? (
         <div className="flex items-center justify-center py-20 text-gray-400 text-sm">Loading...</div>
       ) : (
-        <Table>
+        <Table stickyScroll>
           <Thead>
             <tr>
               <Th>#</Th>
               <Th>Super Center Name</Th>
               <Th>Code</Th>
+              <Th>Centers</Th>
               <Th>Login ID / Password</Th>
               <Th>Contact Person</Th>
               <Th>State</Th>
@@ -238,7 +245,7 @@ export default function SuperCenters() {
           </Thead>
           <Tbody>
             {filtered.length === 0 ? (
-              <Tr><Td colSpan={12} className="text-center text-gray-400 py-12">No super centers found</Td></Tr>
+              <Tr><Td colSpan={13} className="text-center text-gray-400 py-12">No super centers found</Td></Tr>
             ) : filtered.map((c, i) => (
               <Tr key={c.id}>
                 <Td className="text-gray-400 text-xs w-10">{i + 1}</Td>
@@ -247,6 +254,14 @@ export default function SuperCenters() {
                   {c.email && <p className="text-xs text-gray-400 mt-0.5">{c.email}</p>}
                 </Td>
                 <Td className="text-gray-500 font-mono text-xs">{c.center_code || '—'}</Td>
+                <Td>
+                  {!centerCount ? '—' : centerCount[c.id] && may('centers.view') ? (
+                    <button onClick={() => navigate(`/admin/centers?super=${c.id}`)} title="See these centers"
+                      className="text-xs font-bold px-2.5 py-1 rounded-full bg-purple-50 text-purple-600 border border-purple-100 hover:bg-purple-100 transition-colors">
+                      {centerCount[c.id]}
+                    </button>
+                  ) : <span className="text-xs font-bold px-2.5 text-gray-500">{centerCount[c.id] || 0}</span>}
+                </Td>
                 <Td>
                   <p className="text-xs text-gray-600 font-mono mb-1">{c.email || '—'}</p>
                   {editingPassword.hasOwnProperty(c.id) ? (

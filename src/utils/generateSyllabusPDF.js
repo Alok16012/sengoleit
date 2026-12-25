@@ -142,10 +142,40 @@ export function generateSyllabusPDF(meta = {}, subjects = []) {
 //              internal_marks, theory_marks, total_marks }]
 export function generateSchemePDF(meta = {}, papers = []) {
   if (!papers.length) { alert('No papers in this semester to export.'); return }
+  openSchemeSheet(meta, schemeTable(papers))
+}
 
+// Every semester of a course on one PDF: the same table once per semester,
+// each kept whole on its page, and the whole course's total at the end.
+//   sections: [{ semNo, papers }]
+//   win:      a window opened on the click itself — opening one after the
+//             papers have been fetched is what popup blockers stop.
+export function generateFullSchemePDF(meta = {}, sections = [], win = null) {
+  const used = sections.filter(x => x.papers.length)
+  if (!used.length) { win?.close(); alert('This course has no papers to export.'); return }
+  const all = used.flatMap(x => x.papers)
+  const sum = (k) => all.reduce((a, r) => a + (Number(r[k]) || 0), 0) || '—'
+  const total = (label, v) => `<td style="font-size:11px;padding:2px 10px;text-align:center;"><span style="color:#555;">${label}</span><br/><strong style="font-size:13px;color:#933d18;">${v}</strong></td>`
+  openSchemeSheet({ ...meta, semester: 'All Semesters' }, used.map(x => `
+  <div style="break-inside:avoid;page-break-inside:avoid;">
+    <div style="font-size:12px;font-weight:900;color:#933d18;margin-bottom:5px;">Semester ${esc(x.semNo)}</div>
+    ${schemeTable(x.papers, true)}
+  </div>`).join('') + (used.length > 1 ? `
+  <div style="break-inside:avoid;page-break-inside:avoid;border:2px solid #933d18;border-radius:5px;padding:8px;background:#fef9f6;">
+    <table><tr>
+      <td style="font-size:12px;font-weight:900;color:#933d18;padding:2px 10px;">Course Total</td>
+      ${total('Papers', all.length)}${total('Credit', sum('credits'))}${total('Internal', sum('internal_marks'))}${total('External', sum('theory_marks'))}${total('Total Marks', sum('total_marks'))}
+    </tr></table>
+  </div>` : ''), win)
+}
+
+// One semester's table. `aligned` fixes the column widths, so the tables of
+// several semesters line up under each other.
+function schemeTable(papers, aligned = false) {
   const n = (x) => (x == null || x === '' ? '—' : x)
   const sum = (k) => papers.reduce((a, r) => a + (Number(r[k]) || 0), 0) || '—'
   const cell = 'padding:6px 8px;font-size:9.5px;'
+  const th = 'padding:7px 8px;font-size:9px;color:#fff;font-weight:700;'
 
   const bodyRows = papers.map((r, i) => `
     <tr style="${i % 2 ? 'background:#f9fafb;' : 'background:#ffffff;'}border-bottom:1px solid #f3f4f6;">
@@ -160,6 +190,41 @@ export function generateSchemePDF(meta = {}, papers = []) {
       <td style="${cell}text-align:center;font-weight:700;color:#111;">${n(r.total_marks)}</td>
     </tr>`).join('')
 
+  return `
+  <div style="margin-bottom:14px;border-radius:5px;overflow:hidden;border:1px solid #e5e7eb;">
+    <table${aligned ? ' style="table-layout:fixed;"' : ''}>
+      ${aligned ? `<colgroup>${[5, 10, 13, 32, 10, 7.5, 7.5, 7.5, 7.5].map(w => `<col style="width:${w}%"/>`).join('')}</colgroup>` : ''}
+      <thead>
+        <tr style="background:#933d18;">
+          <th rowspan="2" style="${th}text-align:left;">S.No</th>
+          <th rowspan="2" style="${th}text-align:left;">Paper No</th>
+          <th rowspan="2" style="${th}text-align:left;">Subject Code</th>
+          <th rowspan="2" style="${th}text-align:left;">Subject Name</th>
+          <th rowspan="2" style="${th}text-align:left;">Criteria</th>
+          <th rowspan="2" style="${th}text-align:center;">Credit</th>
+          <th colspan="3" style="${th}text-align:center;border-bottom:1px solid rgba(255,255,255,0.3);">Maximum Marks</th>
+        </tr>
+        <tr style="background:#933d18;">
+          <th style="${th}text-align:center;">Internal</th>
+          <th style="${th}text-align:center;">External</th>
+          <th style="${th}text-align:center;">Total</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${bodyRows}
+        <tr style="background:#fef9f6;border-top:2px solid #933d18;">
+          <td colspan="5" style="${cell}text-align:right;font-weight:700;color:#933d18;">Total</td>
+          <td style="${cell}text-align:center;font-weight:700;">${sum('credits')}</td>
+          <td style="${cell}text-align:center;font-weight:700;">${sum('internal_marks')}</td>
+          <td style="${cell}text-align:center;font-weight:700;">${sum('theory_marks')}</td>
+          <td style="${cell}text-align:center;font-weight:700;">${sum('total_marks')}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>`
+}
+
+function openSchemeSheet(meta, tables, openedWin = null) {
   const metaPairs = [
     ['Program', meta.programName],
     ['Session', meta.session],
@@ -169,8 +234,6 @@ export function generateSchemePDF(meta = {}, papers = []) {
     `<td style="font-size:10px;color:#555;padding:2px 14px 2px 0;">
        <strong style="color:#933d18;">${esc(k)}:</strong>&nbsp;<strong style="color:#111;">${esc(v)}</strong>
      </td>`).join('')
-
-  const th = 'padding:7px 8px;font-size:9px;color:#fff;font-weight:700;'
 
   const html = `<!DOCTYPE html>
 <html lang="en">
@@ -230,36 +293,7 @@ export function generateSchemePDF(meta = {}, papers = []) {
     <table><tr>${metaCells}</tr></table>
   </div>` : ''}
 
-  <div style="margin-bottom:14px;border-radius:5px;overflow:hidden;border:1px solid #e5e7eb;">
-    <table>
-      <thead>
-        <tr style="background:#933d18;">
-          <th rowspan="2" style="${th}text-align:left;">S.No</th>
-          <th rowspan="2" style="${th}text-align:left;">Paper No</th>
-          <th rowspan="2" style="${th}text-align:left;">Subject Code</th>
-          <th rowspan="2" style="${th}text-align:left;">Subject Name</th>
-          <th rowspan="2" style="${th}text-align:left;">Criteria</th>
-          <th rowspan="2" style="${th}text-align:center;">Credit</th>
-          <th colspan="3" style="${th}text-align:center;border-bottom:1px solid rgba(255,255,255,0.3);">Maximum Marks</th>
-        </tr>
-        <tr style="background:#933d18;">
-          <th style="${th}text-align:center;">Internal</th>
-          <th style="${th}text-align:center;">External</th>
-          <th style="${th}text-align:center;">Total</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${bodyRows}
-        <tr style="background:#fef9f6;border-top:2px solid #933d18;">
-          <td colspan="5" style="${cell}text-align:right;font-weight:700;color:#933d18;">Total</td>
-          <td style="${cell}text-align:center;font-weight:700;">${sum('credits')}</td>
-          <td style="${cell}text-align:center;font-weight:700;">${sum('internal_marks')}</td>
-          <td style="${cell}text-align:center;font-weight:700;">${sum('theory_marks')}</td>
-          <td style="${cell}text-align:center;font-weight:700;">${sum('total_marks')}</td>
-        </tr>
-      </tbody>
-    </table>
-  </div>
+  ${tables}
 
   <div style="border-top:2px solid #933d18;margin-top:14px;padding-top:5px;text-align:center;">
     <p style="font-size:8px;color:#555;">${UNI_NAME} &nbsp;•&nbsp; ${UNI_WEB}</p>
@@ -270,7 +304,7 @@ export function generateSchemePDF(meta = {}, papers = []) {
 </body>
 </html>`
 
-  const win = window.open('', '_blank', 'width=900,height=760')
+  const win = openedWin || window.open('', '_blank', 'width=900,height=760')
   if (!win) { alert('Popup blocked. Please allow popups.'); return }
   win.document.write(html)
   win.document.close()

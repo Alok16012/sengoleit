@@ -6,7 +6,7 @@ import Button from '../../components/ui/Button'
 import { SearchableSelect } from '../../components/ui/SearchSelect'
 import { Search, X, Plus, Pencil, Save, ArrowLeft, Award, Layers, Eye, Download } from 'lucide-react'
 import { paperKeyOf } from '../../utils/fetchSyllabus'
-import { generateSchemePDF } from '../../utils/generateSyllabusPDF'
+import { generateSchemePDF, generateFullSchemePDF } from '../../utils/generateSyllabusPDF'
 import { useAuth } from '../../context/AuthContext'
 
 // Examination Scheme — what each paper of a course is worth.
@@ -155,6 +155,11 @@ export default function Schemes() {
   // lists its papers instead of looking empty.
   async function openSemesters(p) {
     setSemModal(p); setOpenSemView(null); setSemLoading(true); setSemPapers([])
+    setSemPapers((await loadSchemePapers(p)).papers)
+    setSemLoading(false)
+  }
+
+  async function loadSchemePapers(p) {
     const [subs, marks] = await Promise.all([
       supabase.from('syllabus_subjects')
         .select('semester, paper_no, subject_code, subject_name, criteria, sort_order')
@@ -165,8 +170,24 @@ export default function Schemes() {
         .eq('program_id', p.id).is('session_id', null),
     ])
     const byKey = Object.fromEntries((marks.data || []).map(m => [`${m.semester}__${m.paper_key}`, m]))
-    setSemPapers((subs.data || []).map(s => ({ ...s, ...(byKey[`${s.semester}__${paperKeyOf(s)}`] || {}) })))
-    setSemLoading(false)
+    return {
+      papers: (subs.data || []).map(s => ({ ...s, ...(byKey[`${s.semester}__${paperKeyOf(s)}`] || {}) })),
+      error: subs.error || marks.error,
+    }
+  }
+
+  // Every semester of the course on one PDF. The window is opened on the click
+  // and filled once the papers are read, or the browser blocks it as a popup.
+  async function downloadAll(p) {
+    const win = window.open('', '_blank', 'width=900,height=760')
+    if (!win) { alert('Popup blocked. Please allow popups.'); return }
+    win.document.write('<p style="font-family:sans-serif;padding:24px;color:#555">Preparing the scheme…</p>')
+    const { papers: rows, error } = await loadSchemePapers(p)
+    if (error) { win.close(); alert('Could not read the scheme: ' + error.message); return }
+    win.document.open()
+    const sems = [...new Set(rows.map(r => Number(r.semester)).filter(Boolean))].sort((a, b) => a - b)
+    generateFullSchemePDF({ programName: p.program_name, session: 'All Sessions' },
+      sems.map(semNo => ({ semNo, papers: rows.filter(r => Number(r.semester) === semNo) })), win)
   }
 
   const downloadSemester = (p, semNo, rows) => generateSchemePDF(
@@ -413,6 +434,10 @@ export default function Schemes() {
                       className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 px-3 py-1.5 rounded-lg transition-colors">
                       <Layers size={13} /> Semesters
                     </button>
+                    <button onClick={() => downloadAll(p)} title="All semesters' scheme in one PDF"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#933d18] bg-[#933d18]/8 hover:bg-[#933d18]/15 px-3 py-1.5 rounded-lg transition-colors">
+                      <Download size={13} /> Download All
+                    </button>
                   </div>
                 </Td>
               </Tr>
@@ -432,7 +457,13 @@ export default function Schemes() {
                 </h3>
                 <p className="text-xs text-gray-400 mt-0.5">Examination scheme · {calcSemesters(semModal) || 0} Semesters</p>
               </div>
-              <button onClick={() => setSemModal(null)} className="text-gray-400 hover:text-gray-700 shrink-0"><X size={18} /></button>
+              <div className="flex items-center gap-3 shrink-0">
+                <button onClick={() => downloadAll(semModal)} disabled={semLoading || !semPapers.length} title="All semesters' scheme in one PDF"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-white bg-[#933d18] hover:bg-[#7a3215] px-3 py-1.5 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed">
+                  <Download size={13} /> Download All
+                </button>
+                <button onClick={() => setSemModal(null)} className="text-gray-400 hover:text-gray-700"><X size={18} /></button>
+              </div>
             </div>
             <div className="max-h-[82vh] overflow-y-auto p-4">
               {semLoading ? (

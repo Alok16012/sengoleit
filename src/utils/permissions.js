@@ -56,7 +56,7 @@ export const PERMISSION_GROUPS = [
     ['centers.delete', 'Delete center'],
     ['centers.status', 'Activate / deactivate'],
   ] },
-  { key: 'students', label: 'Students', path: '/admin/students', tabs: [['all','All'],['pending','Pending'],['hold','Hold'],['approved','Approved'],['rejected','Rejected'],['rr','RR (Re-Registration)']], perms: [
+  { key: 'students', label: 'Students', path: '/admin/students', tabs: [['all','All'],['pending','Pending'],['hold','Hold'],['approved','Approved'],['rejected','Rejected'],['rr','RR (Re-Registration)'],['course_complete','Course Complete']], perms: [
     ['students.view', 'View students'],
     ['students.search_only', 'Show students only after a search (name, father name, DOB, enrollment no.)'],
     ['students.add', 'Add student'],
