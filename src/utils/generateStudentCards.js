@@ -1,4 +1,5 @@
 import { formatDate } from './formatDate'
+import { academicYearOf } from './courseDuration'
 import qrcode from 'qrcode-generator'
 
 // Use the app's own bundled logo. Cards render in a window.open popup whose
@@ -335,7 +336,8 @@ export function admitCardHTML(s, subjects = [], meta = {}) {
   // admit-card release time is the fallback.
   const admitCardTime = meta.admitCardIssued || meta.admitCardTime || ''
   const semester      = meta.semester || ''
-  const acadYear      = s.academic_year || ''
+  // The year THIS semester falls in; students.academic_year is the admission's.
+  const acadYear      = semester ? academicYearOf(s, semester) : (s.academic_year || '')
 
   // Inline rather than classes, and the font named on the wrapper: this
   // fragment also renders inside the portal, where the popup's <style> block
@@ -498,8 +500,9 @@ export function generateRegistrationCertificate(s, opts = {}) {
   const prog = s.programs?.program_name || s.program_name || '—'
   const sess = s.academic_sessions?.session_name || s.session_name || '—'
   const centerCode = s.centers?.center_code || s.center_code || '—'
+  const acadYear = opts.year ? academicYearOf(s, opts.fromSem || (opts.year - 1) * 2 + 1) : ''
   const regYear = opts.year
-    ? `Year ${opts.year}${s.academic_year ? ` · ${s.academic_year}` : ''}`
+    ? `Year ${opts.year}${acadYear ? ` · ${acadYear}` : ''}`
     : (s.academic_year || sess || '—')
   const regLabel = isPhdProgram(prog) ? 'Reference No.' : 'Registration No.'
 

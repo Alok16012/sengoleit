@@ -68,12 +68,14 @@ export function reRegState(student, { reReg, endDates, admitCards, results } = {
   return 'due'
 }
 
-// Has the student finished the course: every semester's result declared, none
-// of them a Fail. A lateral entry has no results for the semesters it skipped,
-// so its own first semester is where the count starts.
-export function courseComplete(student, results) {
+// The semesters whose result is declared and passed, and those still to come:
+// { done: [1, 2], left: [3, 4] }. null when the course length or the results
+// are not known. A failed semester is still to be done. A lateral entry has no
+// results for the semesters it skipped, so its own first one is where the
+// count starts.
+export function semesterProgress(student, results) {
   const total = Number(student?.programs?.duration) || 0
-  if (student?.status !== 'Approved' || !total || !results) return false
+  if (!total || !results) return null
   const passed = n => {
     const st = String(results[`${student.id}__${n}`]?.status || '')
     return !!st && st !== 'Pending' && !/fail/i.test(st)
@@ -82,8 +84,13 @@ export function courseComplete(student, results) {
   if (/lateral|\(\s*l\.?\s*e\.?\s*\)/i.test(student.programs?.program_name || '')) {
     while (from < total && !results[`${student.id}__${from}`]) from++
   }
-  for (let n = from; n <= total; n++) if (!passed(n)) return false
-  return true
+  const sems = Array.from({ length: total - from + 1 }, (_, i) => from + i)
+  return { done: sems.filter(passed), left: sems.filter(n => !passed(n)) }
+}
+
+// Has the student finished the course: no semester left.
+export function courseComplete(student, results) {
+  return student?.status === 'Approved' && semesterProgress(student, results)?.left.length === 0
 }
 
 // Why this student cannot be re-registered yet, or null when they can.

@@ -9,6 +9,7 @@ import Button from '../../components/ui/Button'
 import FormSection from '../../components/ui/FormSection'
 import { formatDate } from '../../utils/formatDate'
 import { computeCumulativeCourseFee, holdAmount } from '../../utils/courseFee'
+import { courseLength } from '../../utils/courseDuration'
 // Fee Sharing calculation version: 2.1 (Strict centers.fee_sharing 60% -> 4000)
 import { resolveStudentDocUrls } from '../../utils/resolveStudentDocs'
 import { findFreeNumber, countIssued } from '../../utils/uniqueNumbers'
@@ -551,6 +552,7 @@ export default function StudentForm({ viewOnly = false }) {
   const { profile, user } = useAuth()
   const role = profile?.role || user?.user_metadata?.role || 'admin'
   const isAdmin = role === 'admin'
+  const byUniversity = isAdmin || role === 'staff'
   const isEdit = Boolean(id)
   const [form, setForm] = useState(emptyForm)
   // Edit: the centre the student was saved under, and which of its old
@@ -628,6 +630,7 @@ export default function StudentForm({ viewOnly = false }) {
   const activeStepRef = useRef(null)
   const [showPassword, setShowPassword] = useState(false)
   const [stepError, setStepError] = useState('')
+  const [checkingEntry, setCheckingEntry] = useState(false)
   // "Entered On" — the record's created_at — is editable by an admin on an
   // existing student. null = untouched, so the stored value is shown and kept.
   const [enteredOn, setEnteredOn] = useState(null)
@@ -668,7 +671,7 @@ export default function StudentForm({ viewOnly = false }) {
   useEffect(() => {
     Promise.all([
       supabase.from('universities').select('id, university_name').order('university_name'),
-      supabase.from('programs').select('id, program_name, course_code, department_id, programme_type_id, semester_year, duration, complete_duration').order('program_name'),
+      supabase.from('programs').select('id, program_name, course_code, department_id, programme_type_id, semester_year, duration, complete_duration, eligibility').order('program_name'),
       supabase.from('departments').select('id, name').order('name'),
       supabase.from('centers').select('id, center_name, center_code').order('center_name'),
       // Oldest session first, by date: by name, January 2027 came before July 2025.
@@ -746,7 +749,7 @@ export default function StudentForm({ viewOnly = false }) {
           const resolved = await resolveStudentDocUrls(data)
           setForm(prev => ({ ...prev, ...resolved }))
           setSavedCenterId(data.center_id || null)
-          setSavedCourse({ programme_id: data.programme_id, session_id: data.session_id, semester_year: data.semester_year, admission_number: data.admission_number })
+          setSavedCourse({ programme_id: data.programme_id, session_id: data.session_id, semester_year: data.semester_year, admission_number: data.admission_number, aadhar_no: data.aadhar_no, mobile_no: data.mobile_no })
         })
     }
   }, [id])
@@ -1350,10 +1353,37 @@ export default function StudentForm({ viewOnly = false }) {
     }
   }
 
+  // The entry rules that need every centre's students — duplicates, one running
+  // course at a time, Aadhaar and mobile of someone else. See
+  // add_student_entry_checks.sql, whose trigger applies them again on save. An
+  // existing student is asked about only for a number that was changed.
+  async function entryProblem() {
+    const newAadhar = !isEdit || form.aadhar_no !== savedCourse?.aadhar_no
+    const newMobile = !isEdit || form.mobile_no !== savedCourse?.mobile_no
+    if (isReadOnly || (!newAadhar && !newMobile)) return null
+    setCheckingEntry(true)
+    const { data, error } = await supabase.rpc('student_entry_check', {
+      p_student: isEdit ? id : null,
+      p_aadhar: newAadhar ? form.aadhar_no : null,
+      p_mobile: newMobile ? form.mobile_no : null,
+      p_dob: form.date_of_birth || null,
+      p_session: form.session_id || null,
+      p_programme: form.programme_id || null,
+    })
+    setCheckingEntry(false)
+    if (error) return 'Could not check for an existing student: ' + error.message
+    return data || null
+  }
+
   async function handleNext() {
     const err = validateStep(step)
     if (err) { setStepError(err); return }
     setStepError('')
+
+    if (step === 2) {
+      const problem = await entryProblem()
+      if (problem) { setStepError(problem); return }
+    }
 
     // Staging center collects no fee at entry, so skip the wallet gate entirely.
     if (step === 1 && !isAdmin && !isEdit && !isStagingCenter) {
@@ -1371,6 +1401,70 @@ export default function StudentForm({ viewOnly = false }) {
   function handlePrev() {
     setStepError('')
     setStep(s => s - 1)
+  }
+
+  // The university moves a forwarded student to another course, session or
+  // semester: the fee on hold is the old course's. Course and hold are changed
+  // together in the database — a dearer course takes the difference from the
+  // centre's wallet, a cheaper one gives it back — before the rest is saved.
+  // Returns true to go on saving, false to stop.
+  async function moveHeldFee(payload) {
+    const { data: st, error } = await supabase.from('students')
+      .select('status, fee_held, programme_id, session_id, semester_year, center_id, fee_sharing_pct, coupon_discount, course_coupon_code, course_coupon_discount')
+      .eq('id', id).single()
+    if (error) { alert('Could not read the fee on hold, so nothing was saved:\n\n' + error.message); return false }
+    if (st.status === 'Approved' || st.fee_held == null) return true
+    const next = Object.fromEntries(['programme_id', 'session_id', 'semester_year'].map(k => [k, payload[k] || st[k]]))
+    if (Object.keys(next).every(k => next[k] === st[k])) return true
+
+    const newCourse = next.programme_id !== st.programme_id
+    const dropped = newCourse ? Number(st.course_coupon_discount) || 0 : 0
+    let fee
+    try {
+      fee = await computeCumulativeCourseFee({
+        ...next,
+        semYear: progSemYear,
+        duration: progDuration,
+        programName: selectedProgram?.program_name,
+        center_id: st.center_id,
+        sharing_pct: st.fee_sharing_pct,
+      })
+    } catch (err) {
+      alert('Could not work out the new fee, so nothing was saved:\n\n' + err.message)
+      return false
+    }
+    if (!fee.grossFee) {
+      alert('No fee is set for this course and session, so nothing was saved.\n\nSet it in Fee Management first.')
+      return false
+    }
+    const held = Number(st.fee_held)
+    const hold = Math.round(holdAmount(fee.courseFee, st.coupon_discount, newCourse ? 0 : st.course_coupon_discount, fee.entryHold))
+    const rs = n => '₹' + Number(n).toLocaleString('en-IN')
+    if (hold !== held || dropped) {
+      const ok = window.confirm([
+        'The fee on hold changes with the course / session.',
+        '',
+        `On hold now: ${rs(held)}`,
+        `For the new course / session: ${rs(hold)}`,
+        dropped ? `Course Coupon ${st.course_coupon_code || ''} (${rs(dropped)}) is for the old course — it comes off and becomes Unused.` : null,
+        '',
+        hold > held ? `${rs(hold - held)} more will be deducted from the center's wallet.`
+          : hold < held ? `${rs(held - hold)} will go back to the center's wallet.` : 'The wallet does not change.',
+        '',
+        'Save?',
+      ].filter(l => l != null).join('\n'))
+      if (!ok) return false
+    }
+    const { error: err } = await supabase.rpc('admin_change_student_course', {
+      p_student: id, p_programme: next.programme_id, p_session: next.session_id, p_semester: next.semester_year,
+      p_hold: hold, p_expected: st.fee_held,
+    })
+    if (err) {
+      alert('Nothing was saved:\n\n' + (/PGRST202|schema cache/i.test(`${err.code} ${err.message}`)
+        ? 'Please run add_change_student_course.sql in Supabase first.' : err.message))
+      return false
+    }
+    return true
   }
 
   async function handleSubmit(e) {
@@ -1440,10 +1534,10 @@ export default function StudentForm({ viewOnly = false }) {
     } else if (isEdit) {
       ;['fee_sharing_pct', 'original_fee', 'center_share', 'university_payable']
         .forEach(k => delete payload[k])
-      // A centre moved its own un-forwarded student to another course or
-      // session: the fee recorded at entry was the old course's. The sharing
-      // rate stays the one frozen then.
-      if (centerDraftEdit && savedCourse
+      // Moved to another course or session before approval — by the university,
+      // or by the centre before forwarding: the fee recorded at entry was the
+      // old course's. The sharing rate stays the one frozen then.
+      if ((centerDraftEdit || (byUniversity && form.status !== 'Approved')) && savedCourse
         && ['programme_id', 'session_id', 'semester_year'].some(k => (payload[k] || '') !== (savedCourse[k] || ''))) {
         try {
           const snap = await computeCumulativeCourseFee({
@@ -1463,7 +1557,7 @@ export default function StudentForm({ viewOnly = false }) {
       }
       // Another session re-writes the year inside the application number, and
       // that number may already be someone else's.
-      if (centerDraftEdit && payload.admission_number && payload.admission_number !== savedCourse?.admission_number) {
+      if ((centerDraftEdit || (byUniversity && payload.session_id !== savedCourse?.session_id)) && payload.admission_number && payload.admission_number !== savedCourse?.admission_number) {
         const m = String(payload.admission_number).match(/^(.*-)(\d+)$/)
         if (m) payload.admission_number = await findFreeNumber('admission_number', n => `${m[1]}${String(n).padStart(m[2].length, '0')}`, Number(m[2]))
       }
@@ -1480,6 +1574,8 @@ export default function StudentForm({ viewOnly = false }) {
       next.setFullYear(y, m - 1, d)
       payload.created_at = next.toISOString()
     }
+
+    if (isEdit && byUniversity && !(await moveHeldFee(payload))) { setLoading(false); return }
 
     const saveStudent = (p) => isEdit
       ? supabase.from('students').update(p).eq('id', id).select('id').single()
@@ -1862,6 +1958,12 @@ export default function StudentForm({ viewOnly = false }) {
                 <Input label="Mode"
                   value={studyModes.find(m => m.id === form.mode_id)?.mode_name || ''}
                   placeholder="From the programme" readOnly
+                  className="bg-gray-50 text-gray-700 font-medium cursor-not-allowed" />
+                <Input label="Course Duration" value={courseLength(selectedProgram)}
+                  placeholder="From the programme" readOnly
+                  className="bg-gray-50 text-gray-700 font-medium cursor-not-allowed" />
+                <Input label="Eligibility" value={selectedProgram?.eligibility || ''} title={selectedProgram?.eligibility || ''}
+                  placeholder={selectedProgram ? 'Not set for this programme' : 'From the programme'} readOnly
                   className="bg-gray-50 text-gray-700 font-medium cursor-not-allowed" />
               </div>
               {/* Specialization is open to every programme (optional outside
@@ -2390,7 +2492,7 @@ export default function StudentForm({ viewOnly = false }) {
           <div className="flex gap-3">
             <Button type="button" variant="outline" onClick={() => navigate(backPath)}>Cancel</Button>
             {step < STEPS.length - 1 ? (
-              <Button type="button" onClick={handleNext} disabled={walletInfo.checking}>
+              <Button type="button" onClick={handleNext} disabled={walletInfo.checking || checkingEntry}>
                 {walletInfo.checking ? 'Checking...' : 'Next'} <ArrowRight size={14} />
               </Button>
             ) : (

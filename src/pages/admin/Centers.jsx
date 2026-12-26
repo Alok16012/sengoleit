@@ -243,7 +243,7 @@ export default function Centers() {
       c.approval_status !== 'approved'
     )
     .filter(c =>
-      `${c.center_name} ${c.center_code} ${c.contact_person} ${c.phone}`.toLowerCase().includes(search.toLowerCase())
+      `${c.center_name} ${c.center_code} ${c.contact_person} ${c.staff_name || ''} ${c.phone}`.toLowerCase().includes(search.toLowerCase())
     )
 
   const subtitle = superFilter !== 'all'
@@ -337,6 +337,7 @@ export default function Centers() {
             { header: 'Application No', value: c => c.application_no || '' },
             { header: 'Login ID', value: c => c.email || '' },
             { header: 'Contact Person', value: c => c.contact_person || '' },
+            { header: 'Staff Name', value: c => c.staff_name || '' },
             { header: 'Phone', value: c => c.phone || c.contact_mobile || '' },
             { header: 'State', value: c => c.states?.state_name || '' },
             { header: 'Wallet Balance', value: c => Number(c.virtual_balance || 0),
@@ -364,6 +365,7 @@ export default function Centers() {
               <Th>Application No</Th>
               <Th>Login ID / Password</Th>
               <Th>Contact Person</Th>
+              <Th>Staff Name</Th>
               <Th>State</Th>
               <Th>Virtual Balance</Th>
               <Th>Approval</Th>
@@ -375,7 +377,7 @@ export default function Centers() {
           </Thead>
           <Tbody>
             {filtered.length === 0 ? (
-              <Tr><Td colSpan={13} className="text-center text-gray-400 py-12">No centers found</Td></Tr>
+              <Tr><Td colSpan={14} className="text-center text-gray-400 py-12">No centers found</Td></Tr>
             ) : filtered.map((c, i) => (
               <Tr key={c.id}>
                 <Td className="text-gray-400 text-xs w-10">{i + 1}</Td>
@@ -436,6 +438,7 @@ export default function Centers() {
                   )}
                 </Td>
                 <Td className="text-gray-500">{c.contact_person || '—'}</Td>
+                <Td className="text-gray-500">{c.staff_name || '—'}</Td>
                 <Td className="text-gray-500 text-xs">{c.states?.state_name || '—'}</Td>
                 <Td>
                   <span className="font-semibold text-emerald-700">
@@ -541,23 +544,25 @@ export default function Centers() {
           const c = picking && data.find(x => x.id === picking.id)
           if (!c) return null
           const bySession = picking.field === 'adm_sessions'
-          const options = bySession ? sessions.map(s => [s.id, s.session_name, (s.status || 'Active').toLowerCase() === 'inactive'])
+          // An inactive session is offered to no centre, so it is not listed.
+          const options = bySession ? sessions.filter(s => (s.status || 'Active').toLowerCase() !== 'inactive').map(s => [s.id, s.session_name])
             : ENTRY_TYPES.map(t => [t, t])
           const chosen = bySession ? sessionsOf(c).map(s => s.id) : c.entry_types || []
+          // Limited to sessions that have all been switched off since.
+          const noneLeft = chosen.length > 0 && !options.some(([key]) => chosen.includes(key))
           return (
             <div className="space-y-3">
               <p className="text-sm text-gray-600"><span className="font-semibold text-gray-900">{c.center_name}</span> sees only the ticked {bySession ? 'sessions' : 'entry types'} in Student Entry.</p>
               <div className="border border-gray-200 rounded-xl divide-y divide-gray-100">
-                {options.map(([key, label, inactive]) => (
+                {options.map(([key, label]) => (
                   <label key={key} className="flex items-center gap-3 px-3 py-2.5 text-sm cursor-pointer hover:bg-gray-50">
                     <input type="checkbox" checked={chosen.includes(key)} disabled={!!savingField[`${picking.field}-${c.id}`]}
                       onChange={() => toggleAllowed(c, picking.field, key)} className="w-4 h-4 accent-[#933d18]" />
                     <span className="font-medium text-gray-800">{label}</span>
-                    {inactive && <span className="text-[11px] text-gray-400">Inactive — not offered to any center</span>}
                   </label>
                 ))}
               </div>
-              <p className="text-xs text-gray-400">{chosen.length ? 'Saved as you tick.' : `Nothing ticked — all ${bySession ? 'active sessions' : 'entry types'} are shown.`}</p>
+              <p className="text-xs text-gray-400">{noneLeft ? 'The session chosen earlier is now inactive, so this center sees none. Tick an active one.' : chosen.length ? 'Saved as you tick.' : `Nothing ticked — all ${bySession ? 'active sessions' : 'entry types'} are shown.`}</p>
               <div className="flex justify-end"><Button onClick={() => setPicking(null)}>Done</Button></div>
             </div>
           )

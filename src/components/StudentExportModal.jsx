@@ -50,6 +50,9 @@ const FIELDS = [
   ['Admission', 'semester_year', 'Semester / Year', txt('semester_year')],
   ['Admission', 'session', 'Session', { value: s => s.academic_sessions?.session_name || '' }],
   ['Admission', 'course_period', 'Course Duration', { value: coursePeriod }],
+  // Worked out by the list from the declared results.
+  ['Admission', 'sems_done', 'Completed Sem', { value: s => s.sems_done || '' }],
+  ['Admission', 'sems_left', 'Pending Sem', { value: s => s.sems_left || '' }],
   ['Admission', 'center', 'Center', { value: s => s.centers?.center_name || '' }],
   ['Admission', 'center_code', 'Center Code', { value: s => s.centers?.center_code || '' }],
   ['Admission', 'entry_type', 'Entry', txt('entry_type')],

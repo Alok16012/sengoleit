@@ -157,7 +157,7 @@ export default function SuperCenters() {
       c.approval_status !== 'approved'
     )
     .filter(c =>
-      `${c.center_name} ${c.center_code} ${c.contact_person} ${c.phone}`.toLowerCase().includes(search.toLowerCase())
+      `${c.center_name} ${c.center_code} ${c.contact_person} ${c.staff_name || ''} ${c.phone}`.toLowerCase().includes(search.toLowerCase())
     )
 
   return (
@@ -213,6 +213,7 @@ export default function SuperCenters() {
             { header: 'Centers', value: c => centerCount ? centerCount[c.id] || 0 : '' },
             { header: 'Login ID', value: c => c.email || '' },
             { header: 'Contact Person', value: c => c.contact_person || '' },
+            { header: 'Staff Name', value: c => c.staff_name || '' },
             { header: 'Phone', value: c => c.phone || c.contact_mobile || '' },
             { header: 'State', value: c => c.states?.state_name || '' },
             { header: 'Wallet Balance', value: c => Number(c.virtual_balance || 0),
@@ -234,6 +235,7 @@ export default function SuperCenters() {
               <Th>Centers</Th>
               <Th>Login ID / Password</Th>
               <Th>Contact Person</Th>
+              <Th>Staff Name</Th>
               <Th>State</Th>
               <Th>Virtual Balance</Th>
               <Th>Approval</Th>
@@ -251,7 +253,7 @@ export default function SuperCenters() {
           </Thead>
           <Tbody>
             {filtered.length === 0 ? (
-              <Tr><Td colSpan={13} className="text-center text-gray-400 py-12">No super centers found</Td></Tr>
+              <Tr><Td colSpan={14} className="text-center text-gray-400 py-12">No super centers found</Td></Tr>
             ) : filtered.map((c, i) => (
               <Tr key={c.id}>
                 <Td className="text-gray-400 text-xs w-10">{i + 1}</Td>
@@ -310,6 +312,7 @@ export default function SuperCenters() {
                   )}
                 </Td>
                 <Td className="text-gray-500">{c.contact_person || '—'}</Td>
+                <Td className="text-gray-500">{c.staff_name || '—'}</Td>
                 <Td className="text-gray-500 text-xs">{c.states?.state_name || '—'}</Td>
                 <Td>
                   <span className="font-semibold text-emerald-700">

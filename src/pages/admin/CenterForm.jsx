@@ -24,7 +24,7 @@ const STEPS = [
 
 const emptyForm = {
   center_type: 'super_center',
-  center_name: '', center_code: '', email: '', phone: '', generated_password: '',
+  center_name: '', center_code: '', email: '', phone: '', generated_password: '', staff_name: '',
   super_center_id: '',
   contact_person: '', father_mother_name: '', date_of_birth: '', gender: '', nationality: 'Indian',
   aadhar_no: '', pan_no: '',
@@ -441,6 +441,7 @@ export default function CenterForm() {
                   ))}
                 </Select>
               )}
+              <Input label="Counsellor / Staff Name" value={form.staff_name} onChange={set('staff_name')} />
             </div>
             <div className="grid grid-cols-2 gap-4">
               <Input label="Center Name *" value={form.center_name} onChange={set('center_name')} required />

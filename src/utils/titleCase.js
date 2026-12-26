@@ -17,7 +17,7 @@ export function titleCaseInput(input) {
 // The fields of the center / super center forms typed as names or addresses.
 // E-mail, PAN, IFSC, registration no and boards (CBSE) are left as typed.
 export const CENTER_TITLE_FIELDS = new Set([
-  'center_name', 'contact_person', 'father_mother_name', 'nationality', 'current_occupation',
+  'center_name', 'staff_name', 'contact_person', 'father_mother_name', 'nationality', 'current_occupation',
   'current_address', 'permanent_address', 'address_line1', 'landmark', 'post_office', 'city',
   'organization_name', 'org_address', 'org_post_office', 'org_city',
   'bank_account_holder', 'bank_branch',

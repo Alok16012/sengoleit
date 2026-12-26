@@ -17,7 +17,7 @@ import { matchesSearch } from '../../utils/studentSearch'
 import { generateAllDocumentsPDF } from '../../utils/generateAllDocumentsPDF'
 import ReRegistrationModal from '../../components/ReRegistrationModal'
 import { coursePeriod } from '../../utils/courseDuration'
-import { fetchReRegistrations, nextTerm, reRegState, reRegBlocker, courseComplete } from '../../utils/reRegistration'
+import { fetchReRegistrations, nextTerm, reRegState, reRegBlocker, courseComplete, semesterProgress } from '../../utils/reRegistration'
 import { fetchExamEndDates } from '../../utils/examSettings'
 import { fetchCourierSems } from '../../utils/courierSems'
 import { fetchResultsForMany, fetchDeclaredSemesters } from '../../utils/semesterResults'
@@ -617,6 +617,11 @@ export default function Students() {
     if (lookup) return view === 'all' || inTab(s, view)
     return onRR ? rrOf[s.id] === rrTab : inTab(s, statusFilter)
   })
+  // "Sem 1, 2" — the semesters with a declared result ('done') or to come ('left').
+  const semText = (s, part) => {
+    const sems = semesterProgress(s, reRegGate?.results)?.[part] || []
+    return sems.length ? `Sem ${sems.join(', ')}` : ''
+  }
   // The number on each tab, within the filters and search above it. None where
   // what the tab is worked out from could not be read.
   const tabCount = tab => (loading || (tab === 'RR' && !reReg) || (tab === 'Course Complete' && !reRegGate)
@@ -728,6 +733,8 @@ export default function Students() {
     { header: 'Center', value: s => s.centers?.center_name || '' },
     { header: 'Session', value: s => s.academic_sessions?.session_name || '' },
     { header: 'Course Duration', value: coursePeriod },
+    { header: 'Completed Sem', value: s => semText(s, 'done') },
+    { header: 'Pending Sem', value: s => semText(s, 'left') },
     { header: 'Entry', value: s => s.entry_type || '' },
     { header: 'Entered On', value: s => (s.created_at ? formatDate(s.created_at) : '') },
     { header: 'Form Date', value: s => (s.date_of_submission ? formatDate(s.date_of_submission) : '') },
@@ -976,7 +983,8 @@ export default function Students() {
       </div>
       )}
 
-      <StudentExportModal isOpen={exportOpen} onClose={() => setExportOpen(false)} students={filtered} meta={exportMeta()} />
+      <StudentExportModal isOpen={exportOpen} onClose={() => setExportOpen(false)}
+        students={filtered.map(s => ({ ...s, sems_done: semText(s, 'done'), sems_left: semText(s, 'left') }))} meta={exportMeta()} />
 
       {!loading && canTick && filtered.length > 0 && (centerFilter !== 'all' || tickedList.length > 0) && (() => {
         const cName = centerFilter === 'all' ? 'All centers' : centerList.find(c => c.id === centerFilter)?.center_name || 'this centre'
@@ -1156,6 +1164,8 @@ export default function Students() {
               {!lookup && <Th>Center</Th>}
               <Th>Session</Th>
               <Th>Course Duration</Th>
+              <Th>Complete</Th>
+              <Th>Pending</Th>
               <Th>Mobile</Th>
               <Th>Entry</Th>
               {!lookup && <Th>Entered On</Th>}
@@ -1166,7 +1176,7 @@ export default function Students() {
           </Thead>
           <Tbody>
             {filtered.length === 0 ? (
-              <Tr><Td colSpan={14} className="text-center text-gray-400 py-12">
+              <Tr><Td colSpan={16} className="text-center text-gray-400 py-12">
                 {lookupReady ? 'No students found' : 'Search by at least two of: student name, father name, date of birth, enrollment no.'}
               </Td></Tr>
             ) : filtered.map((s, i) => (
@@ -1202,6 +1212,8 @@ export default function Students() {
                   {/* One month per line, so the column stays narrow. */}
                   {coursePeriod(s).split(' - ').map((m, k) => <span key={k} className="block whitespace-nowrap">{k ? `- ${m}` : m || '—'}</span>)}
                 </Td>
+                <Td className="text-emerald-700 text-xs font-semibold min-w-[72px]">{semText(s, 'done') || '—'}</Td>
+                <Td className="text-amber-700 text-xs font-semibold min-w-[72px]">{semText(s, 'left') || '—'}</Td>
                 <Td className="text-gray-500">{s.mobile_no || '—'}</Td>
                 <Td className="text-gray-500 text-xs">{s.entry_type || '—'}</Td>
                 {!lookup && (
