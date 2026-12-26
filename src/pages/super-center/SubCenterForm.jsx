@@ -7,6 +7,7 @@ import Input, { Select, Textarea } from '../../components/ui/Input'
 import DateInput from '../../components/ui/DateInput'
 import Button from '../../components/ui/Button'
 import FormSection from '../../components/ui/FormSection'
+import { titleCaseInput, CENTER_TITLE_FIELDS } from '../../utils/titleCase'
 import { generateApplicationNo } from '../../utils/generateApplicationNo'
 import {
   Building2, User, Briefcase, CreditCard, GraduationCap,
@@ -253,7 +254,7 @@ export default function SubCenterForm() {
   }
 
   const handleCurrentAddress = (e) => {
-    const val = e.target.value
+    const val = titleCaseInput(e.target)
     setForm(f => ({ ...f, current_address: val, ...(sameAddress ? { permanent_address: val } : {}) }))
   }
 
@@ -316,7 +317,10 @@ export default function SubCenterForm() {
     }
   }, [form.org_state_id])
 
-  const set = (key) => (e) => setForm(f => ({ ...f, [key]: e.target.value }))
+  const set = (key) => (e) => {
+    const v = CENTER_TITLE_FIELDS.has(key) ? titleCaseInput(e.target) : e.target.value
+    setForm(f => ({ ...f, [key]: v }))
+  }
 
   // Country -> State -> District cascade: changing a parent clears its children.
   const setCountry = (e) => setForm(f => ({ ...f, country_id: e.target.value, state_id: '', district_id: '' }))

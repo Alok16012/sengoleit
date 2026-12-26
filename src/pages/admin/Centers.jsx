@@ -6,7 +6,11 @@ import PageHeader from '../../components/ui/PageHeader'
 import ExportButtons from '../../components/ExportButtons'
 import Button from '../../components/ui/Button'
 import Badge from '../../components/ui/Badge'
-import { Edit, Trash2, Plus, Search, Eye, EyeOff, Save, Pencil, ToggleLeft, ToggleRight, Lock, Check } from 'lucide-react'
+import ActionMenu from '../../components/ui/ActionMenu'
+import Modal from '../../components/ui/Modal'
+import DateRange from '../../components/ui/DateRange'
+import { inDateRange, dateRangeText } from '../../utils/dateRange'
+import { ListChecks, CalendarDays, FlaskConical, Edit, Trash2, Plus, Search, Eye, EyeOff, Save, Pencil, ToggleLeft, ToggleRight, Lock, Check } from 'lucide-react'
 import CommissionRecipients from '../../components/admin/CommissionRecipients'
 import { ENTRY_TYPES } from '../../utils/entryTypes'
 import { useAuth } from '../../context/AuthContext'
@@ -37,9 +41,21 @@ export default function Centers() {
   const [commissions, setCommissions] = useState({})
   const [commErr, setCommErr] = useState('')
   const [commFor, setCommFor] = useState(null)   // centre whose recipients are open
+  const [picking, setPicking] = useState(null)   // { id, field } — entry types / sessions being ticked
+  const [sessions, setSessions] = useState([])
+  const [added, setAdded] = useState({ from: '', to: '' })   // when the centre was added
   const navigate = useNavigate()
 
   useEffect(() => { fetchData() }, [])
+  useEffect(() => {
+    supabase.from('academic_sessions').select('id, session_name, status')
+      .order('start_date', { ascending: true, nullsFirst: false }).order('session_name')
+      .then(({ data: s }) => setSessions(s || []))
+  }, [])
+
+  // The sessions a centre is limited to, oldest first. Empty = all of them.
+  const sessionsOf = c => sessions.filter(s => (c.adm_sessions || []).includes(s.id))
+  const sessionText = c => sessionsOf(c).map(s => s.session_name).join(', ')
 
   async function fetchData() {
     setLoading(true)
@@ -69,25 +85,25 @@ export default function Centers() {
     setCommissions(map)
   }
 
-  // Tick / untick one entry type for a centre. Ticking the last remaining one
-  // off stores an empty array, which reads as "no restriction" — the same as a
-  // centre that was never configured.
-  async function toggleEntryType(center, type) {
-    const key = `entry_types-${center.id}`
+  // Tick / untick one entry type or admission session for a centre. Taking the
+  // last one off stores an empty array, which reads as "no restriction" — the
+  // same as a centre that was never configured.
+  async function toggleAllowed(center, field, value) {
+    const key = `${field}-${center.id}`
     if (savingField[key]) return
-    const current = center.entry_types || []
-    const next = current.includes(type) ? current.filter(t => t !== type) : [...current, type]
+    const current = field === 'adm_sessions' ? sessionsOf(center).map(x => x.id) : center.entry_types || []
+    const next = current.includes(value) ? current.filter(t => t !== value) : [...current, value]
     setSavingField(prev => ({ ...prev, [key]: true }))
     // .select() so the row actually comes back. Without it an update that
     // matched NOTHING — RLS, a wrong id — returns no error and no data, and the
     // optimistic state change below made it look saved until the next reload.
     const { data: saved, error } = await supabase.from('centers')
-      .update({ entry_types: next }).eq('id', center.id)
-      .select('id, entry_types')
+      .update({ [field]: next }).eq('id', center.id)
+      .select(`id, ${field}`)
     setSavingField(prev => ({ ...prev, [key]: false }))
     if (error) {
-      alert(/entry_types|column/i.test(error.message || '')
-        ? 'This needs a database update — nothing was saved.\n\nPlease run add_center_entry_types.sql in Supabase.'
+      alert(new RegExp(`${field}|column`, 'i').test(error.message || '')
+        ? `This needs a database update — nothing was saved.\n\nPlease run ${field === 'adm_sessions' ? 'add_center_adm_sessions' : 'add_center_entry_types'}.sql in Supabase.`
         : 'Could not save: ' + error.message)
       return
     }
@@ -96,7 +112,7 @@ export default function Centers() {
       return
     }
     // Taken from what came BACK, not from what was sent.
-    setData(prev => prev.map(r => r.id === center.id ? { ...r, entry_types: saved[0].entry_types } : r))
+    setData(prev => prev.map(r => r.id === center.id ? { ...r, [field]: saved[0][field] } : r))
   }
 
   async function handleDelete(id, name) {
@@ -215,6 +231,7 @@ export default function Centers() {
   const scoped = allCenters
     .filter(c => superFilter === 'all' ? true : c.super_center_id === superFilter)
     .filter(c => centerFilter === 'all' ? true : c.id === centerFilter)
+    .filter(c => inDateRange(c.created_at, added))
 
   const verifiedCount = scoped.filter(c => c.approval_status === 'approved').length
   const unverifiedCount = scoped.length - verifiedCount
@@ -302,6 +319,7 @@ export default function Centers() {
             ))}
           </select>
         </div>
+        <DateRange label="Added From" value={added} onChange={setAdded} />
         {/* The parent super centre shows as a chip inside the name column here,
             so it gets a column of its own in the export. The generated password
             is left out on purpose — see Super Centers. */}
@@ -309,6 +327,7 @@ export default function Centers() {
           filename={`centers${statusFilter !== 'all' ? '_' + statusFilter : ''}`}
           meta={[
             ...(search ? [`Search: ${search}`] : []),
+            ...dateRangeText('Added', added),
             ...(statusFilter !== 'all' ? [`Showing: ${statusFilter === 'verified' ? 'Verified' : 'Not Verified'}`] : []),
           ]}
           columns={[
@@ -327,6 +346,7 @@ export default function Centers() {
             { header: 'Commission Paid To', value: c => (commissions[c.id] || [])
               .map(r => data.find(s => s.id === r.super_center_id)?.center_name || '').filter(Boolean).join(', ') },
             { header: 'Entry Type', value: c => ((c.entry_types || []).length ? c.entry_types.join(', ') : 'All') },
+            { header: 'Adm Session', value: c => sessionText(c) || 'All' },
             { header: 'Approval', value: c => c.approval_status || 'Pending' },
             { header: 'Status', value: c => c.status || 'Pending' },
           ]} />
@@ -349,15 +369,13 @@ export default function Centers() {
               <Th>Approval</Th>
               <Th>Status</Th>
               <Th>Activate/Deactivate</Th>
-              <Th className="min-w-[160px]">Fee Sharing</Th>
-              <Th className="min-w-[160px]">Commission</Th>
+              <Th>Percentage</Th>
               <Th>Actions</Th>
-              <Th className="min-w-[200px]">Entry Type</Th>
             </tr>
           </Thead>
           <Tbody>
             {filtered.length === 0 ? (
-              <Tr><Td colSpan={15} className="text-center text-gray-400 py-12">No centers found</Td></Tr>
+              <Tr><Td colSpan={13} className="text-center text-gray-400 py-12">No centers found</Td></Tr>
             ) : filtered.map((c, i) => (
               <Tr key={c.id}>
                 <Td className="text-gray-400 text-xs w-10">{i + 1}</Td>
@@ -447,6 +465,8 @@ export default function Centers() {
                   )}
                 </Td>
                 <Td>
+                  <div className="flex items-center gap-2">
+                  <span className="text-[11px] text-gray-400 w-[68px] shrink-0">Fee Sharing</span>
                   {/* `!== undefined`, not truthiness: the column defaults to 0,
                       and 0 is falsy — so clicking a 0% cell opened an editor
                       that closed on the same render and nothing was editable. */}
@@ -472,11 +492,12 @@ export default function Centers() {
                       <Pencil size={10} className="text-gray-300 group-hover:text-[#933d18] opacity-0 group-hover:opacity-100 transition-opacity" />
                     </button>
                   )}
-                </Td>
-                {/* Commission is a LIST now — a centre sits under one super
-                    centre but may pay two — so the cell opens the recipients
-                    instead of editing one number in place. */}
-                <Td>
+                  </div>
+                  {/* Commission is a LIST now — a centre sits under one super
+                      centre but may pay two — so it opens the recipients
+                      instead of editing one number in place. */}
+                  <div className="flex items-center gap-2 mt-1">
+                  <span className="text-[11px] text-gray-400 w-[68px] shrink-0">Commission</span>
                   <button onClick={() => setCommFor(c)}
                     className="flex items-center gap-1 hover:bg-gray-50 rounded px-1 -mx-1 py-0.5 transition-colors group text-left">
                     <span className="text-xs font-medium text-gray-700">
@@ -491,63 +512,57 @@ export default function Centers() {
                     )}
                     <Pencil size={10} className="text-gray-300 group-hover:text-[#933d18] opacity-0 group-hover:opacity-100 transition-opacity" />
                   </button>
-                </Td>
-                <Td>
-                  <div className="flex gap-1 items-center">
-                    {may('centers.edit') && c.center_type === 'center' && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => toggleStaging(c)}
-                        title={c.is_staging ? 'Staging center — click to unset' : 'Mark as Staging (draft) center'}
-                      >
-                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${c.is_staging ? 'bg-[#933d18] text-white' : 'bg-gray-100 text-gray-500'}`}>
-                          {c.is_staging ? 'Staging ✓' : 'Staging'}
-                        </span>
-                      </Button>
-                    )}
-                    {may('centers.edit') && (
-                    <Button size="sm" variant="ghost" onClick={() => navigate(`/admin/centers/edit/${c.id}`)}>
-                      <Edit size={14} />
-                    </Button>
-                    )}
-                    {may('centers.delete') && (
-                    <Button size="sm" variant="ghost" onClick={() => handleDelete(c.id, c.center_name)}>
-                      <Trash2 size={14} className="text-red-500" />
-                    </Button>
-                    )}
                   </div>
                 </Td>
-                {/* Which entry types this centre may admit under. Nothing ticked
-                    means no restriction — the dropdown keeps all three — rather
-                    than a centre that cannot admit anyone. */}
                 <Td>
-                  <div className="flex flex-wrap gap-1">
-                    {ENTRY_TYPES.map(t => {
-                      const on = (c.entry_types || []).includes(t)
-                      const none = !(c.entry_types || []).length
-                      return (
-                        <button key={t} onClick={() => toggleEntryType(c, t)}
-                          disabled={savingField[`entry_types-${c.id}`] || !may('centers.edit')}
-                          title={none ? 'No restriction — all entry types allowed' : on ? `${t} allowed — click to remove` : `Click to allow ${t}`}
-                          className={`text-[10px] font-bold px-2 py-1 rounded-full border transition-colors disabled:opacity-40 ${
-                            on ? 'bg-[#933d18] text-white border-[#933d18]'
-                               : none ? 'bg-gray-50 text-gray-400 border-dashed border-gray-300'
-                               : 'bg-white text-gray-400 border-gray-200 hover:border-[#933d18]'}`}>
-                          {t}
-                        </button>
-                      )
-                    })}
+                  <ActionMenu items={[
+                    may('centers.edit') && { label: 'Edit', icon: <Edit size={14} />, onClick: () => navigate(`/admin/centers/edit/${c.id}`) },
+                    may('centers.edit') && { label: 'Entry Type', icon: <ListChecks size={14} />, note: (c.entry_types || []).join(', ') || 'All allowed', onClick: () => setPicking({ id: c.id, field: 'entry_types' }) },
+                    may('centers.edit') && { label: 'Adm Session', icon: <CalendarDays size={14} />, note: sessionText(c) || 'All sessions', onClick: () => setPicking({ id: c.id, field: 'adm_sessions' }) },
+                    may('centers.edit') && { label: c.is_staging ? 'Remove Staging' : 'Mark as Staging', icon: <FlaskConical size={14} />, note: 'Draft center: students can be transferred', onClick: () => toggleStaging(c) },
+                    may('centers.delete') && { label: 'Delete', icon: <Trash2 size={14} />, tone: 'danger', onClick: () => handleDelete(c.id, c.center_name) },
+                  ]} />
+                  {/* What this centre is limited to; nothing here = no limit. */}
+                  <div className="mt-1 space-y-0.5 text-[10px] font-semibold text-gray-500">
+                    {(c.entry_types || []).length > 0 && <p>{c.entry_types.join(', ')}</p>}
+                    {sessionText(c) && <p className="text-[#933d18]">{sessionText(c)}</p>}
+                    {c.is_staging && <p className="text-amber-700">Staging</p>}
                   </div>
-                  {!(c.entry_types || []).length && (
-                    <span className="block text-[10px] text-gray-400 mt-1">All allowed</span>
-                  )}
                 </Td>
               </Tr>
             ))}
           </Tbody>
         </Table>
       )}
+
+      <Modal isOpen={!!picking} onClose={() => setPicking(null)} size="sm" allowMaximize={false}
+        title={picking?.field === 'adm_sessions' ? 'Adm Session' : 'Entry Type'}>
+        {(() => {
+          const c = picking && data.find(x => x.id === picking.id)
+          if (!c) return null
+          const bySession = picking.field === 'adm_sessions'
+          const options = bySession ? sessions.map(s => [s.id, s.session_name, (s.status || 'Active').toLowerCase() === 'inactive'])
+            : ENTRY_TYPES.map(t => [t, t])
+          const chosen = bySession ? sessionsOf(c).map(s => s.id) : c.entry_types || []
+          return (
+            <div className="space-y-3">
+              <p className="text-sm text-gray-600"><span className="font-semibold text-gray-900">{c.center_name}</span> sees only the ticked {bySession ? 'sessions' : 'entry types'} in Student Entry.</p>
+              <div className="border border-gray-200 rounded-xl divide-y divide-gray-100">
+                {options.map(([key, label, inactive]) => (
+                  <label key={key} className="flex items-center gap-3 px-3 py-2.5 text-sm cursor-pointer hover:bg-gray-50">
+                    <input type="checkbox" checked={chosen.includes(key)} disabled={!!savingField[`${picking.field}-${c.id}`]}
+                      onChange={() => toggleAllowed(c, picking.field, key)} className="w-4 h-4 accent-[#933d18]" />
+                    <span className="font-medium text-gray-800">{label}</span>
+                    {inactive && <span className="text-[11px] text-gray-400">Inactive — not offered to any center</span>}
+                  </label>
+                ))}
+              </div>
+              <p className="text-xs text-gray-400">{chosen.length ? 'Saved as you tick.' : `Nothing ticked — all ${bySession ? 'active sessions' : 'entry types'} are shown.`}</p>
+              <div className="flex justify-end"><Button onClick={() => setPicking(null)}>Done</Button></div>
+            </div>
+          )
+        })()}
+      </Modal>
 
       {commErr && (
         <div className="mt-3 bg-amber-50 border border-amber-200 text-amber-800 rounded-xl px-4 py-2.5 text-sm">

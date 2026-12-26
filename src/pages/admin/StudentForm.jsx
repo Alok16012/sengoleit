@@ -14,6 +14,7 @@ import { resolveStudentDocUrls } from '../../utils/resolveStudentDocs'
 import { findFreeNumber, countIssued } from '../../utils/uniqueNumbers'
 import { isOfferable } from '../../utils/feeValidity'
 import { docUrls, signDocUrl, openDocUrl } from '../../utils/studentDocs'
+import { titleCaseInput } from '../../utils/titleCase'
 import { ENTRY_TYPES } from '../../utils/entryTypes'
 import {
   ClipboardList, User, Users, MapPin, BookOpen, FileText, Upload, Eye, EyeOff,
@@ -595,18 +596,25 @@ export default function StudentForm({ viewOnly = false }) {
   const [programmeTypes, setProgrammeTypes] = useState([])
   const [departments, setDepartments] = useState([])
   const [centers, setCenters] = useState([])
-  // The entry types the logged-in CENTRE is allowed to admit under, set by the
-  // admin on the Centers list. null = never restricted, which is every centre
-  // until someone says otherwise.
-  const [myEntryTypes, setMyEntryTypes] = useState(null)
+  // What the logged-in CENTRE may admit under — { entry_types, adm_sessions },
+  // set by the admin on the Centers list. null = never restricted, which is
+  // every centre until someone says otherwise.
+  const [myLimits, setMyLimits] = useState(null)
   // Empty = no restriction. An admin picks the centre from a dropdown, so the
   // restriction is read off whichever centre is selected; a centre user is
   // always its own. Declared here, below the state it reads — above it, the
   // consts are still in their dead zone and the page throws on first render.
-  const allowedEntryTypes = (isAdmin
-    ? centers.find(c => c.id === form?.center_id)?.entry_types
-    : myEntryTypes) || []
+  const limits = isAdmin ? centers.find(c => c.id === form?.center_id) : myLimits
+  const allowedEntryTypes = ENTRY_TYPES.filter(t => (limits?.entry_types || []).includes(t))
   const [sessions, setSessions] = useState([])
+  const allowedSessions = sessions.filter(s => (limits?.adm_sessions || []).includes(s.id)).map(s => s.id)
+  // A new entry starts on Regular. For a centre that may not admit Regular it
+  // moves to the first type it may — otherwise the form opened on Regular and
+  // was saved that way unless someone changed it by hand.
+  const firstEntryType = isEdit || !allowedEntryTypes.length || allowedEntryTypes.includes(form.entry_type) ? null : allowedEntryTypes[0]
+  useEffect(() => {
+    if (firstEntryType) setForm(f => ({ ...f, entry_type: firstEntryType }))
+  }, [firstEntryType])
   const [studyModes, setStudyModes] = useState([])
   const [boards, setBoards] = useState([])
   const [countries, setCountries] = useState([])
@@ -674,15 +682,16 @@ export default function StudentForm({ viewOnly = false }) {
       setUniversities(unis.data || [])
       setPrograms(progs.data || [])
       setDepartments(depts.data || [])
-      // entry_types arrives with add_center_entry_types.sql. Asked for
+      // entry_types / adm_sessions arrive with add_center_entry_types.sql and
+      // add_center_adm_sessions.sql. Asked for
       // separately so a database without it still loads the centre list —
       // naming a missing column fails the WHOLE select, which would leave
       // the centre dropdown empty and no student could be entered at all.
-      supabase.from('centers').select('id, entry_types')
+      supabase.from('centers').select('id, entry_types, adm_sessions')
         .then(({ data }) => {
           if (!data) return
-          const byId = Object.fromEntries(data.map(c => [c.id, c.entry_types]))
-          setCenters(prev => prev.map(c => ({ ...c, entry_types: byId[c.id] || null })))
+          const byId = Object.fromEntries(data.map(c => [c.id, c]))
+          setCenters(prev => prev.map(c => ({ ...c, entry_types: byId[c.id]?.entry_types, adm_sessions: byId[c.id]?.adm_sessions })))
         })
       // Programme types drive the minimum required prior education when a program
       // has no explicit required_education_level set. Loaded resiliently.
@@ -718,15 +727,15 @@ export default function StudentForm({ viewOnly = false }) {
               setIsStagingCenter(!!cd.is_staging)
               // Same reason as above: kept out of the main select so a
               // missing column cannot stop a centre filling its own id in.
-              supabase.from('centers').select('entry_types').eq('id', cd.id).maybeSingle()
-                .then(({ data: et }) => setMyEntryTypes(et?.entry_types || null))
+              supabase.from('centers').select('entry_types, adm_sessions').eq('id', cd.id).maybeSingle()
+                .then(({ data: l }) => setMyLimits(l))
             }
           })
       }
     })
     if (isEdit && role === 'center' && user?.email) {
-      supabase.from('centers').select('entry_types').eq('email', user.email).maybeSingle()
-        .then(({ data: et }) => setMyEntryTypes(et?.entry_types || null))
+      supabase.from('centers').select('entry_types, adm_sessions').eq('email', user.email).maybeSingle()
+        .then(({ data: l }) => setMyLimits(l))
     }
     if (isEdit) {
       supabase.from('students').select('*').eq('id', id).single()
@@ -861,24 +870,10 @@ export default function StudentForm({ viewOnly = false }) {
       .flatMap(p => ['village_town', 'landmark', 'post_office', 'city'].map(f => `${p}_${f}`)),
     ...['tenth', 'twelfth', 'ug', 'pg', 'diploma', 'mphil', 'others'].map(p => `${p}_institute_name`),
   ])
-  const toTitleCase = (str) => String(str).toLowerCase().replace(/(^|[\s\-'./])([a-z])/g, (_, sep, ch) => sep + ch.toUpperCase())
 
   const set = (key) => (e) => {
-    if (!TITLE_CASE_FIELDS.has(key)) {
-      const v = e.target.value
-      setForm(f => ({ ...f, [key]: v }))
-      return
-    }
-    // Title Case changes only letter case (never length/positions), so the caret
-    // index stays valid. Capture it and restore after React re-sets the value —
-    // otherwise the cursor jumps to the end on every keystroke, breaking mid-edits.
-    const input = e.target
-    const caret = input.selectionStart
-    const val = toTitleCase(input.value)
-    setForm(f => ({ ...f, [key]: val }))
-    requestAnimationFrame(() => {
-      try { input.setSelectionRange(caret, caret) } catch { /* not a text input */ }
-    })
+    const v = TITLE_CASE_FIELDS.has(key) ? titleCaseInput(e.target) : e.target.value
+    setForm(f => ({ ...f, [key]: v }))
   }
   // Numeric-only input, capped at `max` digits (strips everything else)
   const setDigits = (key, max) => (e) => setForm(f => ({ ...f, [key]: e.target.value.replace(/\D/g, '').slice(0, max) }))
@@ -1257,6 +1252,7 @@ export default function StudentForm({ viewOnly = false }) {
     switch (s) {
       case 0:
         if (!form.session_id) return 'Please select a Session'
+        if (!isEdit && allowedSessions.length && !allowedSessions.includes(form.session_id)) return 'This center may not admit students in the chosen Session'
         if (!form.entry_type) return 'Please select an Entry Type'
         if (!form.date_of_submission) return 'Date of Submission is required'
         if (!form.date_of_admission) return 'Date of Admission is required'
@@ -1712,6 +1708,8 @@ export default function StudentForm({ viewOnly = false }) {
                   // Inactive sessions are hidden for new entries, but keep the one
                   // already saved on this student so an edited record still shows it.
                   .filter(s => (s.status || 'Active').toLowerCase() !== 'inactive' || s.id === form.session_id)
+                  // Only the ones this centre may admit in (Centers → Action → Adm Session).
+                  .filter(s => !allowedSessions.length || allowedSessions.includes(s.id) || s.id === form.session_id)
                   .map(s => <option key={s.id} value={s.id}>{s.session_name}</option>)}
               </Select>
               {/* Mode belongs to the programme (Year-based → Yearly, otherwise

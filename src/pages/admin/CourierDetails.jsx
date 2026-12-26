@@ -6,7 +6,7 @@ import Modal from '../../components/ui/Modal'
 import DateInput from '../../components/ui/DateInput'
 import { Table, Thead, Tbody, Th, Td, Tr } from '../../components/ui/Table'
 import { SearchableSelect } from '../../components/ui/SearchSelect'
-import { Truck, Plus, Pencil, Trash2, Search, Paperclip, X, Users } from 'lucide-react'
+import { Truck, Plus, Pencil, Trash2, Search, Paperclip, X, Users, Eye, EyeOff } from 'lucide-react'
 import { formatDate } from '../../utils/formatDate'
 import { CourierStudentsCell, CourierStudentsModal } from '../../components/CourierStudents'
 import { semText, docLabel } from '../../utils/courierSems'
@@ -17,7 +17,8 @@ import { useAuth } from '../../context/AuthContext'
 // Admin courier log — every document courier sent to a super centre / centre,
 // with tracking number, address, sender and any number of receipt scans.
 // Receipts live in the `documents` bucket under courier-receipts/.
-// Needs add_courier_details.sql and add_courier_students.sql.
+// Needs add_courier_details.sql and add_courier_students.sql; Activate /
+// Deactivate (does the centre see it) needs add_courier_active.sql.
 //
 // Students go in a courier together, but not always for the same reason — one
 // might be getting Marksheet + Provisional + Migration while another in the
@@ -61,6 +62,7 @@ export default function CourierDetails() {
   const [newFiles, setNewFiles] = useState([])
   const [studentsByCenter, setStudentsByCenter] = useState({})
   const [busy, setBusy] = useState(false)
+  const [toggling, setToggling] = useState(null)   // id of the courier being activated / deactivated
   // Student picker popup — draft is { studentId: { docTypes, sems, other } } until Done.
   const [pickerOpen, setPickerOpen] = useState(false)
   const [pickerQ, setPickerQ] = useState('')
@@ -289,6 +291,17 @@ export default function CourierDetails() {
     setRows(rs => rs.filter(x => x.id !== r.id))
   }
 
+  // Active = the centre and super centre see it in their login. The row comes
+  // back from the update, so one the database refused is not shown as changed.
+  async function setActive(r, active) {
+    setToggling(r.id)
+    const { data, error } = await supabase.from('courier_details')
+      .update({ is_active: active }).eq('id', r.id).select('id')
+    setToggling(null)
+    if (error || !data?.length) return alert(`${active ? 'Activate' : 'Deactivate'} failed: ${error?.message || 'you are not allowed to change this courier.'}`)
+    setRows(rs => rs.map(x => (x.id === r.id ? { ...x, is_active: active } : x)))
+  }
+
   const docText = r => (r.document_types || []).map(t => t === 'Other' && r.other_document ? `Other: ${r.other_document}` : t).join(', ')
 
   // A courier is Done once it has actually gone out: a real tracking number
@@ -352,7 +365,7 @@ export default function CourierDetails() {
         ))}
       </div>
 
-      <Table>
+      <Table stickyScroll>
         <Thead>
           <Tr>
             <Th>#</Th><Th>Super Center</Th><Th>Center</Th><Th>Documents</Th><Th>Date</Th><Th>Student Name</Th>
@@ -368,7 +381,14 @@ export default function CourierDetails() {
             <Tr key={r.id}>
               <Td>{i + 1}</Td>
               <Td className="text-sm">{centerById[r.super_center_id]?.center_name || '—'}</Td>
-              <Td className="text-sm">{centerById[r.center_id]?.center_name || '—'}</Td>
+              <Td className="text-sm">
+                {centerById[r.center_id]?.center_name || '—'}
+                {r.is_active === false && (
+                  <span className="mt-1 w-fit flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-gray-100 text-gray-500 border border-gray-200 whitespace-nowrap">
+                    <EyeOff size={9} /> Not shown to center
+                  </span>
+                )}
+              </Td>
               <Td className="text-sm">{docText(r) || '—'}</Td>
               <Td className="text-sm whitespace-nowrap">{formatDate(r.courier_date)}</Td>
               <Td className="text-sm min-w-[200px]">
@@ -390,7 +410,16 @@ export default function CourierDetails() {
                 </div>
               </Td>
               <Td>
-                <div className="flex gap-1">
+                <div className="flex items-center gap-1">
+                  {/* No is_active on the row = add_courier_active.sql not run yet. */}
+                  {may('courier.edit') && typeof r.is_active === 'boolean' && (
+                  <button onClick={() => setActive(r, !r.is_active)} disabled={toggling === r.id}
+                    title={r.is_active ? 'The center sees this courier — click to hide it' : 'Hidden from the center — click to show it'}
+                    className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-1 rounded-lg border whitespace-nowrap transition-colors disabled:opacity-50 ${r.is_active
+                      ? 'text-red-600 border-red-200 hover:bg-red-50' : 'text-emerald-700 border-emerald-300 bg-emerald-50 hover:bg-emerald-100'}`}>
+                    {r.is_active ? <><EyeOff size={12} /> Deactivate</> : <><Eye size={12} /> Activate</>}
+                  </button>
+                  )}
                   {may('courier.edit') && (
                   <button onClick={() => openEdit(r)} title="Edit"
                     className="p-1.5 rounded-lg hover:bg-[#933d18]/10 text-gray-400 hover:text-[#933d18] transition-colors">

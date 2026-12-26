@@ -8,6 +8,8 @@ import Button from '../../components/ui/Button'
 import Badge from '../../components/ui/Badge'
 import { Edit, Trash2, Plus, Search, Eye, EyeOff, Save, Pencil, ToggleLeft, ToggleRight, Check } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
+import DateRange from '../../components/ui/DateRange'
+import { inDateRange, dateRangeText } from '../../utils/dateRange'
 import { fetchAllRows } from '../../utils/fetchAllRows'
 
 const APPROVAL_COLORS = {
@@ -23,6 +25,7 @@ export default function SuperCenters() {
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
+  const [added, setAdded] = useState({ from: '', to: '' })   // when the super centre was added
   const [visiblePasswords, setVisiblePasswords] = useState({})
   const [editingPassword, setEditingPassword] = useState({})
   const [editingFeeSharing, setEditingFeeSharing] = useState({})
@@ -143,10 +146,11 @@ export default function SuperCenters() {
     fetchData()
   }
 
-  const verifiedCount = data.filter(c => c.approval_status === 'approved').length
-  const unverifiedCount = data.length - verifiedCount
+  const scoped = data.filter(c => inDateRange(c.created_at, added))
+  const verifiedCount = scoped.filter(c => c.approval_status === 'approved').length
+  const unverifiedCount = scoped.length - verifiedCount
 
-  const filtered = data
+  const filtered = scoped
     .filter(c =>
       statusFilter === 'all' ? true :
       statusFilter === 'verified' ? c.approval_status === 'approved' :
@@ -160,12 +164,12 @@ export default function SuperCenters() {
     <div className="p-6">
       <PageHeader
         title="Super Centers"
-        subtitle={`${data.length} super centers`}
+        subtitle={`${scoped.length} super centers`}
         action={may('super_centers.add') ? { label: <><Plus size={15} /> Add Super Center</>, onClick: () => navigate('/admin/super-centers/new') } : undefined}
       >
         <div className="flex gap-1 bg-gray-100 p-1 rounded-xl w-fit">
           {[
-            { key: 'all', label: 'All', count: data.length },
+            { key: 'all', label: 'All', count: scoped.length },
             { key: 'verified', label: 'Verified', count: verifiedCount },
             { key: 'unverified', label: 'Not Verified', count: unverifiedCount },
           ].map(t => (
@@ -192,6 +196,7 @@ export default function SuperCenters() {
             onChange={e => setSearch(e.target.value)}
           />
         </div>
+        <DateRange label="Added From" value={added} onChange={setAdded} />
         {/* The login e-mail goes out; the generated password deliberately does
             not — an exported file is passed around far more freely than this
             screen, and nothing here needs the password to be readable. */}
@@ -199,6 +204,7 @@ export default function SuperCenters() {
           filename={`super-centers${statusFilter !== 'all' ? '_' + statusFilter : ''}`}
           meta={[
             ...(search ? [`Search: ${search}`] : []),
+            ...dateRangeText('Added', added),
             ...(statusFilter !== 'all' ? [`Showing: ${statusFilter === 'verified' ? 'Verified' : 'Not Verified'}`] : []),
           ]}
           columns={[
