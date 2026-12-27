@@ -7,8 +7,10 @@ import { Table, Thead, Tbody, Th, Td, Tr } from '../../components/ui/Table'
 import Modal from '../../components/ui/Modal'
 import Button from '../../components/ui/Button'
 import { formatDate, approvalPaymentDate } from '../../utils/formatDate'
-import { Ticket, Wallet, Sparkles, Eye, EyeOff, ChevronDown, ChevronRight, BadgeCheck, Tag, Copy, Search, Power, PowerOff, Pencil, Trash2, Clock, GraduationCap, UserPlus, Plus } from 'lucide-react'
+import { Ticket, Wallet, Sparkles, Eye, EyeOff, ChevronDown, ChevronRight, BadgeCheck, Tag, Copy, Search, Power, PowerOff, Pencil, Trash2, Clock, GraduationCap, UserPlus, Plus, FileBadge } from 'lucide-react'
 import CommissionWallet from '../../components/admin/CommissionWallet'
+import { DocumentCouponForm, DocumentCouponTable } from '../../components/admin/DocumentCoupons'
+import { certLabel } from '../../utils/certificates'
 import { fetchAllRows } from '../../utils/fetchAllRows'
 import { useAuth } from '../../context/AuthContext'
 import { fetchCouponUsers, fetchCodeCenters, couponKey, codeCenter } from '../../utils/couponUsers'
@@ -66,7 +68,7 @@ export default function CouponManagement() {
   // Opens on "All Coupons" (null), or on the first tab this login may open.
   const [directType, setDirectType] = useState(() =>
     mayTab('coupons', 'all') ? null
-      : (['approval', 'discount', 'course', 'pending', 'wallet', 'commission'].find(k => mayTab('coupons', k)) ?? null))
+      : (['approval', 'discount', 'course', 'other', 'pending', 'wallet', 'commission'].find(k => mayTab('coupons', k)) ?? null))
   const [directCenterId, setDirectCenterId] = useState('')
   const [directAmount, setDirectAmount] = useState('')
   const [directQty, setDirectQty] = useState('1')        // approval codes only
@@ -208,7 +210,7 @@ export default function CouponManagement() {
   // Delete an unused approval code outright. Uses SECURITY DEFINER RPC so
   // the delete bypasses RLS without a service-role key in the browser.
   async function deleteCode(c) {
-    if (!confirm(`Delete approval code ${c.coupon_code || c.id?.slice(0, 8).toUpperCase()}?${c.reserved_center_code ? ` Its center code ${c.reserved_center_code} becomes free for the next center.` : ''} This cannot be undone.`)) return
+    if (!confirm(`Delete ${c.coupon_type === 'approval' ? 'approval code' : 'coupon'} ${c.coupon_code || c.id?.slice(0, 8).toUpperCase()}?${c.reserved_center_code ? ` Its center code ${c.reserved_center_code} becomes free for the next center.` : ''} This cannot be undone.`)) return
     const { error } = await supabase.rpc('admin_delete_coupon', { p_id: c.id })
     if (error) { alert('Could not delete: ' + error.message); return }
     setCoupons(prev => prev.filter(x => x.id !== c.id))
@@ -430,7 +432,7 @@ export default function CouponManagement() {
   // Top summary cards: when an Approval / Discounted panel is open, mirror THAT
   // panel's own tab counts so the cards exactly match the status bar below
   // (All / Used / Unused). Otherwise fall back to the scoped totals.
-  const isTypePanel = directType === 'approval' || directType === 'discount' || directType === 'course'
+  const isTypePanel = directType === 'approval' || directType === 'discount' || directType === 'course' || directType === 'other'
   const cardTotal  = isTypePanel ? panelCoupons.length : totalCount
   const cardUsed   = isTypePanel ? panelUsed   : totalUsed
   const cardUnused = isTypePanel ? panelUnused : totalUnused
@@ -438,7 +440,7 @@ export default function CouponManagement() {
     if (!(PANEL_MATCH[viewStatus] || (() => true))(c)) return false
     if (panelQ) {
       const who = usedBy[couponKey(c)]
-      const hay = `${c.id || ''} ${c.coupon_code || ''} ${c.centers?.center_name || ''} ${c.centers?.center_code || ''} ${who?.enrollment || ''} ${who?.name || ''} ${c.reserved_center_code || ''}`.toLowerCase()
+      const hay = `${c.id || ''} ${c.coupon_code || ''} ${c.centers?.center_name || ''} ${c.centers?.center_code || ''} ${who?.enrollment || ''} ${who?.name || ''} ${c.reserved_center_code || ''} ${c.document ? certLabel(c.document) : ''}`.toLowerCase()
       if (!hay.includes(panelQ.toLowerCase())) return false
     }
     return true
@@ -572,6 +574,7 @@ export default function CouponManagement() {
           { k: 'approval', label: 'Approval Codes', icon: BadgeCheck },
           { k: 'discount', label: 'Admission Coupon', icon: Tag },
           { k: 'course', label: 'Course Coupons', icon: GraduationCap },
+          { k: 'other', label: 'Others', icon: FileBadge },
           { k: 'pending', label: 'Pending', icon: Clock },
           { k: 'wallet', label: 'Coupon Wallet', icon: Wallet },
           { k: 'commission', label: 'Commission Wallet', icon: Wallet },
@@ -691,7 +694,7 @@ export default function CouponManagement() {
                         </Td>
                         <Td>
                           <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${c.coupon_type === 'approval' ? 'bg-indigo-50 text-indigo-700' : 'bg-emerald-50 text-emerald-700'}`}>
-                            {c.coupon_type === 'approval' ? 'Approval' : 'Discount'}
+                            {c.coupon_type === 'approval' ? 'Approval' : c.coupon_type === 'other' ? certLabel(c.document) : 'Discount'}
                           </span>
                         </Td>
                         <Td className="text-right font-bold">₹{Number(c.face_value || 0).toLocaleString('en-IN')}</Td>
@@ -787,7 +790,7 @@ export default function CouponManagement() {
             { header: 'Center', value: c => c.centers?.center_name || '' },
             { header: 'Center Code', value: c => c.centers?.center_code || '' },
             { header: 'Type', value: c => (c.centers?.center_type === 'super_center' ? 'Super Center' : 'Center') },
-            { header: 'Kind', value: c => (c.coupon_type === 'approval' ? 'Approval Code' : 'Discount') },
+            { header: 'Kind', value: c => (c.coupon_type === 'approval' ? 'Approval Code' : c.coupon_type === 'other' ? certLabel(c.document) : 'Discount') },
             { header: 'Face Value', value: c => Number(c.face_value || 0),
               pdfValue: c => `₹${Number(c.face_value || 0).toLocaleString('en-IN')}` },
             { header: 'Generated On', value: c => (c.created_at ? formatDate(c.created_at) : '') },
@@ -865,7 +868,7 @@ export default function CouponManagement() {
                           <span className={`block mt-0.5 text-[10px] font-bold uppercase tracking-wide ${
                             c.coupon_type === 'approval' ? 'text-indigo-600' : 'text-emerald-600'
                           }`}>
-                            {c.coupon_type === 'approval' ? 'Approval Code' : 'Discount'}
+                            {c.coupon_type === 'approval' ? 'Approval Code' : c.coupon_type === 'other' ? certLabel(c.document) : 'Discount'}
                           </span>
                         </Td>
                         <Td className="font-mono text-xs text-gray-400">{c.application_id?.slice(0, 8) || '—'}</Td>
@@ -1046,7 +1049,7 @@ export default function CouponManagement() {
       </Modal>
 
       {/* Edit amount for an unused approval code (admin only). */}
-      <Modal isOpen={!!editCode} onClose={() => { setEditCode(null); setEditAmount('') }} title="Edit Approval Code">
+      <Modal isOpen={!!editCode} onClose={() => { setEditCode(null); setEditAmount('') }} title={editCode?.coupon_type === 'approval' ? 'Edit Approval Code' : 'Edit Coupon'}>
         {editCode && (
           <div className="space-y-4">
             <div className="rounded-xl border border-gray-100 bg-gray-50 p-4">
@@ -1101,8 +1104,8 @@ export default function CouponManagement() {
                   {/* Exports the panel exactly as filtered — the coupon kind,
                       the status pill and the panel search all already apply. */}
                   <ExportButtons className="ml-auto"
-                    title={directType === 'approval' ? `Approval Codes — ${viewStatus}` : directType === 'course' ? `Course Coupons — ${viewStatus}` : `Discount Coupons — ${viewStatus}`}
-                    filename={`${directType === 'approval' ? 'approval-codes' : directType === 'course' ? 'course-coupons' : 'discount-coupons'}_${String(viewStatus).toLowerCase()}`}
+                    title={directType === 'approval' ? `Approval Codes — ${viewStatus}` : directType === 'course' ? `Course Coupons — ${viewStatus}` : directType === 'other' ? `Other Document Coupons — ${viewStatus}` : `Discount Coupons — ${viewStatus}`}
+                    filename={`${directType === 'approval' ? 'approval-codes' : directType === 'course' ? 'course-coupons' : directType === 'other' ? 'other-document-coupons' : 'discount-coupons'}_${String(viewStatus).toLowerCase()}`}
                     rows={panelList}
                     meta={[`Status: ${viewStatus}`, ...(panelQ ? [`Search: ${panelQ}`] : [])]}
                     columns={[
@@ -1113,6 +1116,7 @@ export default function CouponManagement() {
                         ? c.centers?.center_name || '' : c.centers?.super_center?.center_name || '') },
                       ...(isApprovalPanel ? [] : [{ header: 'Type', value: c => (c.centers?.center_type === 'super_center' ? 'Super Center' : 'Center') }]),
                       ...(directType === 'course' ? [{ header: 'Course', value: c => programNameById[c.program_id] || '' }] : []),
+                      ...(directType === 'other' ? [{ header: 'Document', value: c => certLabel(c.document) }] : []),
                       { header: 'Amount', value: c => Number(c.face_value || 0),
                         pdfValue: c => `₹${Number(c.face_value || 0).toLocaleString('en-IN')}` },
                       ...(isApprovalPanel ? [
@@ -1147,7 +1151,9 @@ export default function CouponManagement() {
 
             {/* Inline generate form / result */}
             {genMode ? (
-              directType === 'course' ? (
+              directType === 'other' ? (
+                <DocumentCouponForm centers={centers} onCreated={fetchData} onClose={() => setGenMode(false)} />
+              ) : directType === 'course' ? (
                 /* Course Coupon — Super Center -> Center -> Course -> Amount -> Quantity */
                 courseGenResult ? (
                   <>
@@ -1534,6 +1540,10 @@ export default function CouponManagement() {
                     })}
                   </tbody>
                 </table>
+                ) : directType === 'other' ? (
+                <DocumentCouponTable rows={panelList} usedCell={usedCell} onDelete={deleteCode}
+                  onEdit={c => { setEditCode(c); setEditAmount(String(Math.round(Number(c.face_value || 0)))) }}
+                  empty={`No ${viewStatus !== 'All' ? viewStatus.toLowerCase() + ' ' : ''}coupons ${panelQ ? 'match your search.' : 'yet.'}`} />
                 ) : directType === 'course' ? (
                 <table className="w-full text-sm">
                   <thead>

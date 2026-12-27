@@ -118,7 +118,7 @@ export const PERMISSION_GROUPS = [
   { key: 'wallet_summary', label: 'Wallet Summary', path: '/admin/wallet-summary', tabs: [['balances','Center Balances'],['recharges','Recharge History'],['online','Student Online Payments']], perms: [
     ['wallet_summary.view', 'View wallet summary'],
   ] },
-  { key: 'coupons', label: 'Coupon Management', path: '/admin/coupons', tabs: [['all','All Coupons'],['approval','Approval Codes'],['discount','Admission Coupon'],['course','Course Coupons'],['pending','Pending'],['wallet','Coupon Wallet'],['commission','Commission Wallet']], perms: [
+  { key: 'coupons', label: 'Coupon Management', path: '/admin/coupons', tabs: [['all','All Coupons'],['approval','Approval Codes'],['discount','Admission Coupon'],['course','Course Coupons'],['other','Others'],['pending','Pending'],['wallet','Coupon Wallet'],['commission','Commission Wallet']], perms: [
     ['coupons.view', 'View coupons'],
     ['coupons.generate', 'Generate coupons / approval codes'],
     ['coupons.edit', 'Edit coupon amount'],

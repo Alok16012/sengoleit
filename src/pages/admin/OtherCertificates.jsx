@@ -8,11 +8,11 @@ import { Notice, fieldCls } from '../../components/ui/FormBits'
 import { Search, CheckCircle, Eye } from 'lucide-react'
 import { fetchAllRows } from '../../utils/fetchAllRows'
 import { formatDate } from '../../utils/formatDate'
-import { certTitle, rupees, errorText, decideCertificate } from '../../utils/certificates'
+import { certTitle, paidAfterIssue, rupees, errorText, decideCertificate } from '../../utils/certificates'
 import { useAuth } from '../../context/AuthContext'
 
 const TABS = [['pending', 'To Verify', 'Pending'], ['approved', 'Approved', 'Approved'], ['rejected', 'Rejected', 'Rejected']]
-const modeText = a => (a.payment_mode === 'BANK' ? 'Bank deposit' : a.payment_mode === 'QR' ? 'QR code' : 'No fee')
+const modeText = a => (a.payment_mode === 'BANK' ? 'Bank deposit' : a.payment_mode === 'QR' ? 'QR code' : Number(a.discount) > 0 ? 'Coupon' : 'No fee')
 
 const fetchApplications = () => fetchAllRows(() => supabase.from('certificate_applications')
   .select('*, students(student_name, enrollment_no, mobile_no, programs(program_name)), centers(center_name, center_code)')
@@ -93,8 +93,8 @@ export default function OtherCertificates({ onCount }) {
               <Td><p className="font-semibold text-gray-900">{a.students?.student_name || '—'}</p><p className="text-xs text-gray-400">{a.students?.mobile_no || ''}</p></Td>
               <Td className="font-mono text-xs text-gray-500">{a.students?.enrollment_no || '—'}</Td>
               <Td><p className="text-xs text-gray-700">{a.centers?.center_name || '—'}</p>{a.centers?.center_code && <p className="text-[11px] text-gray-400">{a.centers.center_code}</p>}</Td>
-              <Td className="font-semibold text-gray-800 whitespace-nowrap">{certTitle(a)}</Td>
-              <Td className="font-bold text-gray-900 whitespace-nowrap">{Number(a.amount) > 0 ? rupees(a.amount) : 'Free'}</Td>
+              <Td className="font-semibold text-gray-800 whitespace-nowrap"><p>{certTitle(a)}</p>{paidAfterIssue(a) && <p className="text-[11px] font-normal text-emerald-700">Already issued {formatDate(a.first_printed_at)}</p>}</Td>
+              <Td className="font-bold text-gray-900 whitespace-nowrap">{Number(a.amount) > 0 ? rupees(a.amount) : Number(a.discount) > 0 ? rupees(0) : 'Free'}{Number(a.discount) > 0 && <p className="text-[11px] font-normal text-emerald-700">{rupees(a.discount)} off · {a.coupon_code}</p>}</Td>
               <Td className="text-xs text-gray-600"><p>{a.paid_by || '—'}</p><p className="text-gray-400">{modeText(a)}</p></Td>
               <Td className="font-mono text-xs text-gray-700">{a.utr_number || '—'}</Td>
               <Td className="text-xs text-gray-500 whitespace-nowrap">{a.paid_on ? formatDate(a.paid_on) : '—'}</Td>
@@ -125,7 +125,10 @@ export default function OtherCertificates({ onCount }) {
             { header: 'Program', value: a => a.students?.programs?.program_name || '' },
             { header: 'Center', value: a => a.centers?.center_name || '' },
             { header: 'Certificate', value: certTitle },
+            { header: 'Issued On', value: a => (a.first_printed_at ? formatDate(a.first_printed_at) : '') },
             { header: 'Amount', value: a => Number(a.amount) || 0, pdfValue: a => rupees(a.amount) },
+            { header: 'Discount', value: a => Number(a.discount) || 0, pdfValue: a => (Number(a.discount) > 0 ? rupees(a.discount) : '') },
+            { header: 'Coupon Code', value: a => a.coupon_code || '' },
             { header: 'Paid By', value: a => a.paid_by || '' },
             { header: 'Mode', value: modeText },
             { header: 'UTR / Txn No', value: a => a.utr_number || '' },
@@ -142,8 +145,8 @@ export default function OtherCertificates({ onCount }) {
           <div className="space-y-4">
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 bg-gray-50 rounded-xl p-4">
               {detail('Student', open.students?.student_name)}{detail('Enrollment No', open.students?.enrollment_no)}{detail('Course', open.students?.programs?.program_name)}
-              {detail('Center', open.centers?.center_name)}{detail('Certificate', certTitle(open))}{detail('Applied By', [open.applied_by, open.applied_name].filter(Boolean).join(' — '))}
-              {detail('Amount', Number(open.amount) > 0 ? rupees(open.amount) : 'Free')}{detail('Paid Through', modeText(open))}{detail('UTR / Txn No', open.utr_number)}
+              {detail('Center', open.centers?.center_name)}{detail('Certificate', certTitle(open) + (paidAfterIssue(open) ? ` (already issued ${formatDate(open.first_printed_at)})` : ''))}{detail('Applied By', [open.applied_by, open.applied_name].filter(Boolean).join(' — '))}
+              {detail('Amount', Number(open.discount) > 0 ? `${rupees(open.amount)} (fee ${rupees(Number(open.amount) + Number(open.discount))} − ${rupees(open.discount)} coupon ${open.coupon_code})` : Number(open.amount) > 0 ? rupees(open.amount) : 'Free')}{detail('Paid Through', modeText(open))}{detail('UTR / Txn No', open.utr_number)}
               {detail('Paid By', open.paid_by)}{detail('Payment Date', open.paid_on ? formatDate(open.paid_on) : '')}{detail('Remarks', open.remarks)}
             </div>
             {open.slip_url && (/\.pdf$/i.test(open.slip_url)
@@ -155,7 +158,7 @@ export default function OtherCertificates({ onCount }) {
                 {modalErr && <Notice>{modalErr}</Notice>}
                 <div className="flex justify-end gap-2">
                   <Button variant="danger" onClick={() => decide(false)} disabled={busy}>Reject</Button>
-                  <Button variant="success" onClick={() => decide(true)} disabled={busy}>{busy ? 'Saving…' : 'Verify & Send to Print'}</Button>
+                  <Button variant="success" onClick={() => decide(true)} disabled={busy}>{busy ? 'Saving…' : paidAfterIssue(open) ? 'Verify Payment' : 'Verify & Send to Print'}</Button>
                 </div>
               </>
             )}

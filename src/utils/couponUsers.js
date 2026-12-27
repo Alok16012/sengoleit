@@ -1,7 +1,9 @@
 import { supabase } from '../lib/supabase'
 import { fetchAllRows } from './fetchAllRows'
 
-// Which student a coupon went to. The link lives on the student row —
+// Which student a coupon went to: a coupon of the Others tab from the
+// certificate application it was used in (office only), the rest from the
+// student. The link lives on the student row —
 // students.coupon_code (Admission Coupon) and students.course_coupon_code —
 // not on the coupon, so look it up from there. Returns
 // { [CODE]: { name, enrollment } }; {} when it cannot be read.
@@ -16,6 +18,11 @@ export async function fetchCouponUsers(centerId) {
   })
   if (error) return {}
   const map = {}
+  if (!centerId) {
+    const { data: apps } = await fetchAllRows(() => supabase.from('certificate_applications')
+      .select('id, coupon_code, students(student_name, enrollment_no)').not('coupon_code', 'is', null).neq('status', 'Rejected').order('id'))
+    for (const a of apps || []) map[String(a.coupon_code).toUpperCase()] = { name: a.students?.student_name || '', enrollment: a.students?.enrollment_no || '' }
+  }
   for (const s of data || []) {
     const who = { name: s.student_name, enrollment: s.enrollment_no || s.admission_number || '' }
     if (s.coupon_code) map[String(s.coupon_code).toUpperCase()] = who

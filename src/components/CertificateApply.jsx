@@ -19,6 +19,7 @@ export default function CertificateApply({ student, token, onPendingDocs, onAppl
   const [sems, setSems] = useState([])         // Duplicate Marksheet
   const [f, setF] = useState(BLANK)
   const [slip, setSlip] = useState(null)
+  const [coupon, setCoupon] = useState('')     // center login: a discount coupon of this certificate
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [done, setDone] = useState('')
@@ -30,11 +31,17 @@ export default function CertificateApply({ student, token, onPendingDocs, onAppl
 
   const set = k => e => setF(p => ({ ...p, [k]: e.target.value }))
   const dup = pick?.key === 'DUPLICATE_MARKSHEET'
-  const amount = Number(pick?.amount || 0) * (dup ? sems.length : 1)
+  const late = !!pick?.payment_due             // already issued: only its payment is entered
+  const fee = Number(pick?.amount || 0) * (dup ? sems.length : 1)
+  const couponsFor = key => (info?.coupons || []).filter(c => c.document === key)
+  const coupons = pick ? couponsFor(pick.key) : []
+  const used = coupons.find(c => c.id === coupon)
+  const discount = Math.min(Math.round(Number(used?.amount || 0)), fee)
+  const amount = fee - discount
   const pay = info?.payment || {}
 
   function open(item) {
-    setPick(item); setSems([]); setF(BLANK); setSlip(null); setErr(''); setDone('')
+    setPick(item); setSems([]); setF(BLANK); setSlip(null); setCoupon(''); setErr(''); setDone('')
   }
 
   async function submit() {
@@ -49,8 +56,8 @@ export default function CertificateApply({ student, token, onPendingDocs, onAppl
     setBusy(true)
     try {
       const url = amount > 0 ? await uploadFile('slip', slip) : null
-      await applyCertificate({ student, token }, { ...f, certificate: pick.key, semesters: dup ? sems : null, slip: url })
-      setDone(`${pick.label} applied. ${amount > 0 ? 'The Accounts Department will verify the payment, then it is printed.' : 'It has gone to the Accounts Department.'}`)
+      await applyCertificate({ student, token }, { ...f, certificate: pick.key, semesters: dup ? sems : null, slip: url, coupon: used?.id })
+      setDone(late ? `Payment detail of the ${pick.label} sent. The Accounts Department will verify it.` : `${pick.label} applied. ${amount > 0 ? 'The Accounts Department will verify the payment, then it is printed.' : 'It has gone to the Accounts Department.'}`)
       setPick(null)
       await load()
       onApplied?.()
@@ -68,19 +75,23 @@ export default function CertificateApply({ student, token, onPendingDocs, onAppl
         {(info.items || []).map(i => {
           const a = i.application
           const rejected = a?.status === 'Rejected'
+          const due = !!i.payment_due
+          const off = !!i.blocked && !due
           return (
-            <button key={i.key} type="button" disabled={!!i.blocked} onClick={() => open(i)}
+            <button key={i.key} type="button" disabled={off} onClick={() => open(i)}
               className="w-full flex items-center gap-3 text-left border border-gray-200 rounded-xl px-4 py-3 enabled:hover:border-[#933d18]/50 enabled:hover:bg-orange-50/30 disabled:bg-gray-50 transition-colors">
-              <FileBadge size={18} className={`shrink-0 ${i.blocked ? 'text-gray-300' : 'text-[#933d18]'}`} />
+              <FileBadge size={18} className={`shrink-0 ${off ? 'text-gray-300' : 'text-[#933d18]'}`} />
               <span className="flex-1 min-w-0">
-                <span className={`block text-sm font-bold ${i.blocked ? 'text-gray-500' : 'text-gray-900'}`}>{i.label}</span>
+                <span className={`block text-sm font-bold ${off ? 'text-gray-500' : 'text-gray-900'}`}>{i.label}</span>
                 {i.issued_at
-                  ? <span className="block text-[11px] text-emerald-700 mt-0.5">Issued on {formatDate(i.issued_at)}</span>
+                  ? <span className="block text-[11px] text-emerald-700 mt-0.5">Issued on {formatDate(i.issued_at)}{!due && !rejected && a?.status ? (a.status === 'Pending' ? ' · Payment waiting for verification' : ' · Payment verified') : ''}</span>
                   : i.blocked && info.complete && <span className="block text-[11px] text-gray-500 mt-0.5">{i.blocked}</span>}
-                {rejected && <span className="block text-[11px] text-red-600 mt-0.5">Last application rejected{a.admin_remarks ? `: ${a.admin_remarks}` : ''}</span>}
+                {!off && couponsFor(i.key).length > 0 && <span className="block text-[11px] font-semibold text-emerald-700 mt-0.5">{couponsFor(i.key).length} discount coupon{couponsFor(i.key).length > 1 ? 's' : ''} available</span>}
+                {rejected && <span className="block text-[11px] text-red-600 mt-0.5">{due ? 'Payment detail rejected' : 'Last application rejected'}{a.admin_remarks ? `: ${a.admin_remarks}` : ''}</span>}
               </span>
+              {due && <span className="text-[11px] font-bold text-[#933d18] border border-[#933d18]/30 bg-white rounded-lg px-2.5 py-1 whitespace-nowrap">Enter Payment Detail</span>}
               {i.amount != null && <span className="text-sm font-bold text-gray-700 whitespace-nowrap">{Number(i.amount) > 0 ? rupees(i.amount) : 'Free'}{i.key === 'DUPLICATE_MARKSHEET' && Number(i.amount) > 0 && <span className="text-[10px] font-semibold text-gray-400"> / semester</span>}</span>}
-              {!i.blocked && <ChevronRight size={16} className="text-gray-400 shrink-0" />}
+              {!off && <ChevronRight size={16} className="text-gray-400 shrink-0" />}
             </button>
           )
         })}
@@ -99,7 +110,10 @@ export default function CertificateApply({ student, token, onPendingDocs, onAppl
       <button type="button" onClick={() => { setPick(null); setErr('') }} className="inline-flex items-center gap-1 text-xs font-semibold text-gray-500 hover:text-[#933d18]"><ArrowLeft size={13} /> All certificates</button>
       <div className="flex items-center justify-between bg-[#933d18]/5 rounded-xl px-4 py-3">
         <span className="text-sm font-bold text-gray-800">{pick.label}</span>
-        <span className="text-lg font-black text-[#933d18]">{amount > 0 || dup ? rupees(amount) : 'Free'}</span>
+        <span className="text-right">
+          {discount > 0 && <span className="block text-[11px] text-gray-500"><s>{rupees(fee)}</s> − {rupees(discount)} coupon</span>}
+          <span className="text-lg font-black text-[#933d18]">{amount > 0 || dup || discount > 0 ? rupees(amount) : 'Free'}</span>
+        </span>
       </div>
 
       {dup && (
@@ -116,6 +130,16 @@ export default function CertificateApply({ student, token, onPendingDocs, onAppl
           </div>
         </div>
       )}
+
+      {coupons.length > 0 && (
+        <Labeled label="Discount Coupon">
+          <select className={fieldCls} value={coupon} onChange={e => setCoupon(e.target.value)}>
+            <option value="">Do not use a coupon</option>
+            {coupons.map(c => <option key={c.id} value={c.id}>{c.code} — {rupees(c.amount)} off</option>)}
+          </select>
+        </Labeled>
+      )}
+      {discount > 0 && amount === 0 && !(dup && !sems.length) && <Notice tone="ok">The coupon covers the whole fee. No payment is needed.</Notice>}
 
       {amount > 0 && (
         <>
@@ -136,7 +160,9 @@ export default function CertificateApply({ student, token, onPendingDocs, onAppl
               </div>
             )}
             <div className="space-y-3">
-              <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">Pay exactly <b>{rupees(amount)}</b>, then fill in the payment details and upload the slip.</p>
+              <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">{late
+                ? <>This certificate was issued on {formatDate(pick.issued_at)}. Fill in the payment of <b>{rupees(amount)}</b> made for it and upload the slip. If it has not been paid yet, pay it here first.</>
+                : <>Pay exactly <b>{rupees(amount)}</b>, then fill in the payment details and upload the slip.</>}</p>
               <Labeled label="UTR / Transaction No." required><input className={fieldCls} value={f.utr} onChange={set('utr')} placeholder="From the UPI app or bank slip" /></Labeled>
               <div className="grid grid-cols-2 gap-3">
                 <Labeled label="Paid By (Name)" required><input className={fieldCls} value={f.paidBy} onChange={set('paidBy')} /></Labeled>
@@ -150,7 +176,7 @@ export default function CertificateApply({ student, token, onPendingDocs, onAppl
       <Labeled label="Remarks (optional)"><input className={fieldCls} value={f.remarks} onChange={set('remarks')} /></Labeled>
       {err && <Notice>{err}</Notice>}
       <div className="flex justify-end">
-        <Button onClick={submit} disabled={busy}>{busy ? 'Submitting…' : 'Submit Application'}</Button>
+        <Button onClick={submit} disabled={busy}>{busy ? 'Submitting…' : late ? 'Submit Payment Detail' : 'Submit Application'}</Button>
       </div>
     </div>
   )

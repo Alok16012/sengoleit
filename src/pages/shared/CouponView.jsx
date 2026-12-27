@@ -107,13 +107,14 @@ export default function CouponView({ type = 'wallet' }) {
   // Approval Code view only lists approval-type coupons, and Course Coupons
   // only course-type ones. The other views leave Course Coupons out — they
   // are a different discount (off the course fee, for one course) and were
-  // being counted in among the admission coupons.
+  // being counted in among the admission coupons. So are those of the Others
+  // tab, which are used in Apply Now.
   const kind = c => (c.coupon_type || '').toLowerCase()
   const scoped = isApproval
     ? coupons.filter(c => kind(c) === 'approval')
     : isCourse
       ? coupons.filter(c => kind(c) === 'course')
-      : coupons.filter(c => kind(c) !== 'course')
+      : coupons.filter(c => kind(c) !== 'course' && kind(c) !== 'other')
 
   const filtered = scoped.filter(c => {
     const isUsed = !!(c.is_used || c.used_at)

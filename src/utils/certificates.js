@@ -18,6 +18,10 @@ export const CERTIFICATES = [
 export const certLabel = (key) => CERTIFICATES.find(([k]) => k === key)?.[1] || key
 export const certTitle = (a) => `${certLabel(a.certificate)}${a.semesters?.length ? ` — Sem ${a.semesters.join(', ')}` : ''}`
 
+// Its payment was entered after the certificate had been issued: only the
+// payment is verified, nothing is printed.
+export const paidAfterIssue = (a) => !!a?.first_printed_at && a.first_printed_at < a.created_at
+
 // The documents a student can send in later: [students column, label].
 export const PENDING_DOCS = [
   ['photo_url', 'Photo'], ['signature_url', 'Signature'],
@@ -68,6 +72,7 @@ export const applyCertificate = (w, f) => call('certificate_apply', {
   ...who(w), p_certificate: f.certificate, p_semesters: f.semesters?.length ? f.semesters : null,
   p_mode: f.mode || null, p_utr: f.utr || null, p_paid_by: f.paidBy || null, p_paid_on: f.paidOn || null,
   p_slip: f.slip || null, p_remarks: f.remarks || null,
+  ...(f.coupon ? { p_coupon: f.coupon } : {}),
 })
 export const decideCertificate = (id, approve, remarks) => call('certificate_decide', { p_id: id, p_approve: approve, p_remarks: remarks || null })
 export const recordCertificatePrints = (ids, job) => call('certificate_record_prints', { p_ids: ids, p_job: job || null })
