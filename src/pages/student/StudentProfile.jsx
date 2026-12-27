@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useStudentAuth } from '../../context/StudentAuthContext'
-import { fetchStudentSelf } from '../../utils/studentSelf'
+import { fetchStudentSelf, studentSession } from '../../utils/studentSelf'
 import { resolveStudentDocUrls } from '../../utils/resolveStudentDocs'
 import { isPhdProgram } from '../../utils/generateStudentCards'
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, FileUp } from 'lucide-react'
+import Button from '../../components/ui/Button'
+import PendingDocsModal from '../../components/PendingDocsModal'
 
 function Field({ label, value }) {
   return (
@@ -43,6 +45,8 @@ export default function StudentProfile() {
   const { student } = useStudentAuth()
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [docs, setDocs] = useState(false)   // Pending Documents window
+  const token = studentSession()?.token
 
   useEffect(() => {
     if (!student?.id) return
@@ -62,7 +66,11 @@ export default function StudentProfile() {
 
   return (
     <div className="p-6 space-y-4">
-      <h1 className="text-xl font-black text-gray-900">My Profile</h1>
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <h1 className="text-xl font-black text-gray-900">My Profile</h1>
+        {token && <Button onClick={() => setDocs(true)}><FileUp size={15} /> Pending Documents</Button>}
+      </div>
+      {docs && <PendingDocsModal student={data} token={token} onClose={() => setDocs(false)} />}
 
       <Section title="Course / Programme">
         <Field label="Programme" value={data.programs?.program_name} />

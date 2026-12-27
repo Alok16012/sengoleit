@@ -74,7 +74,7 @@ export const PERMISSION_GROUPS = [
     ['students.credentials', 'View / change student login'],
     ['students.re_register', 'Raise re-registration'],
   ] },
-  { key: 'document_dept', label: 'Document Dept.', path: '/admin/document-department', tabs: [['students','Student Applications'],['centers','Center Applications'],['super_centers','Super Center Applications'],['pending','Pending'],['hold','Hold'],['forwarded','Forwarded (centers)'],['approved','Approved'],['rejected','Rejected']], perms: [
+  { key: 'document_dept', label: 'Document Dept.', path: '/admin/document-department', tabs: [['students','Student Applications'],['centers','Center Applications'],['super_centers','Super Center Applications'],['pending_docs','Pending Documents'],['pending','Pending'],['hold','Hold'],['forwarded','Forwarded (centers)'],['approved','Approved'],['rejected','Rejected']], perms: [
     ['document_dept.view', 'View document department'],
     ['document_dept.verify', 'Verify and forward students'],
     ['document_dept.hold', 'Put on hold / ask for correction'],
@@ -90,11 +90,12 @@ export const PERMISSION_GROUPS = [
   { key: 'account_dept', label: 'Account Dept.', path: '/admin/account-department', tabs: [
     ['students', 'Student Applications', [['pending', 'To Verify'], ['exam_pending', 'Pending for Exam'], ['approved', 'Approved'], ['rejected', 'Rejected']]],
     ['approvals', 'Center Applications', [['pending', 'To Verify'], ['hold', 'Hold'], ['approved', 'Approved'], ['rejected', 'Rejected']]],
-    ['center_apps', 'Sub-Center Applications'],
     ['super_approvals', 'Super Center Applications', [['pending', 'To Verify'], ['hold', 'Hold'], ['approved', 'Approved'], ['rejected', 'Rejected']]],
     ['recharges', 'Recharge Requests', [['pending', 'To Verify'], ['hold', 'Hold'], ['approved', 'Approved'], ['rejected', 'Rejected']]],
     ['re_registrations', 'Re-Registrations', [['pending', 'To Verify'], ['decided', 'Decided']]],
     ['approval_codes', 'Approval Code Requests', [['all', 'All'], ['used', 'Used'], ['approved', 'Approved'], ['pending', 'To Verify'], ['rejected', 'Reject'], ['hold', 'Hold']]],
+    ['other_certificates', 'Other Certificate', [['pending', 'To Verify'], ['approved', 'Approved'], ['rejected', 'Rejected']]],
+    ['all_payments', 'All Payment', [['all', 'All'], ['recharge', 'Recharge'], ['approval_code', 'Approval Code'], ['center_applications', 'Center Applications']]],
   ], perms: [
     ['account_dept.view', 'View account department'],
     ['account_dept.students', 'Approve / reject student fee'],
@@ -105,6 +106,7 @@ export const PERMISSION_GROUPS = [
     ['account_dept.re_registration', 'Approve / reject re-registration'],
     ['account_dept.centers', 'Approve center applications (accounts)'],
     ['account_dept.approval_codes', 'Verify approval-code payments'],
+    ['account_dept.other_certificates', 'Verify certificate payments'],
   ] },
   { key: 'payment_summary', label: 'Payment Summary', path: '/admin/payment-summary', perms: [
     ['payment_summary.view', 'View payment summary'],
@@ -139,7 +141,7 @@ export const PERMISSION_GROUPS = [
     ['calendar', 'Examination Calendar'],
     ['result', 'Result', [['pending', 'Pending'], ['awaiting', 'Awaiting'], ['done', 'Done'], ['print', 'Print'], ['all', 'All']]],
     ['condition', 'Result Condition'],
-    ['print', 'Print', [['pending', 'Pending'], ['partial', 'Partially Printed'], ['completed', 'Completed']]],
+    ['print', 'Print', [['pending', 'Pending'], ['partial', 'Partially Printed'], ['completed', 'Completed'], ['other', 'Other']]],
   ], perms: [
     ['exam_section.view', 'View exam section'],
     ['exam_section.admit_cards', 'Issue admit cards / hall tickets'],

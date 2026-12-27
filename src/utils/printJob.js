@@ -108,7 +108,7 @@ async function buildSheet(entry, cache, { issueDate } = {}) {
 // The Consolidated Marksheet — every semester sent to Print on one sheet. Not
 // one of the documents the office must issue, so it opens on its own and is
 // not counted.
-export async function printConsolidated(s, results = []) {
+export async function printConsolidated(s, results = [], { title } = {}) {
   const sems = results.filter(r => r.print_forwarded_at)
     .sort((a, b) => Number(a.semester) - Number(b.semester))
   if (!sems.length) return
@@ -118,7 +118,7 @@ export async function printConsolidated(s, results = []) {
   generateConsolidatedMarksheet(full, sems.map(r => ({
     sem: r.semester, obtained: r.obtained_marks, total: r.total_marks,
     status: r.status, dmcNo: r.dmc_no,
-  })), { cgpa })
+  })), { cgpa, title })
 }
 
 const PAGE_STYLE = `

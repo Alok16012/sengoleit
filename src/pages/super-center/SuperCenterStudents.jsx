@@ -5,7 +5,8 @@ import { useAuth } from '../../context/AuthContext'
 import { Table, Thead, Tbody, Th, Td, Tr } from '../../components/ui/Table'
 import PageHeader from '../../components/ui/PageHeader'
 import Button from '../../components/ui/Button'
-import { Search, Edit, Plus, Download } from 'lucide-react'
+import { Search, Edit, Plus, Download, Send } from 'lucide-react'
+import ForwardStudentModal from '../../components/ForwardStudentModal'
 import { generateStudentPDF } from '../../utils/generateStudentPDF'
 import { resolveStudentDocUrls } from '../../utils/resolveStudentDocs'
 
@@ -55,6 +56,10 @@ export default function SuperCenterStudents() {
   const { user } = useAuth()
   const navigate = useNavigate()
   const [myCenterId, setMyCenterId] = useState(null)
+  // Switched on by the university (Super Centers → Student Entry). undefined
+  // until read, or where add_super_center_student_entry.sql has not been run.
+  const [entry, setEntry] = useState(undefined)
+  const [forwardStudent, setForwardStudent] = useState(null)
   const [data, setData] = useState([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
@@ -70,10 +75,11 @@ export default function SuperCenterStudents() {
 
   useEffect(() => {
     if (!user) return
-    supabase.from('centers').select('id').eq('email', user.email).single()
+    supabase.from('centers').select('*').eq('email', user.email).single()
       .then(({ data: cd }) => {
         if (cd) {
           setMyCenterId(cd.id)
+          setEntry(cd.student_entry ?? null)
           fetchStudents(cd.id)
         }
       })
@@ -108,7 +114,7 @@ export default function SuperCenterStudents() {
     // Get students from all centers
     const { data: students } = await supabase
       .from('students')
-      .select('id, student_name, enrollment_no, admission_number, mobile_no, gender, status, remarks, entry_type, submitted_by, created_at, forwarded_at, doc_verified_at, programs(program_name), academic_sessions(session_name), centers(id, center_name, center_code)')
+      .select('id, student_name, enrollment_no, admission_number, mobile_no, gender, status, remarks, entry_type, submitted_by, created_at, forwarded_at, doc_verified_at, semester_year, coupon_discount, course_coupon_discount, course_coupon_code, fee_sharing_pct, center_id, programme_id, session_id, programs(program_name, duration, semester_year), academic_sessions(session_name), centers(id, center_name, center_code, virtual_balance, is_staging)')
       .in('center_id', allIds)
       .order('created_at', { ascending: false })
 
@@ -136,7 +142,7 @@ export default function SuperCenterStudents() {
       <PageHeader
         title="Students"
         subtitle={`${data.length} total students`}
-        action={{ label: <><Plus size={15} /> Add Student</>, onClick: () => navigate('/super-center/students/new') }}
+        action={entry || entry === null ? { label: <><Plus size={15} /> Add Student</>, onClick: () => navigate('/super-center/students/new') } : undefined}
       />
 
       {/* Summary cards */}
@@ -248,6 +254,12 @@ export default function SuperCenterStudents() {
                         <Edit size={14} />
                       </Button>
                     )}
+                    {entry && s.centers?.id === myCenterId && s.status === 'Pending' && !s.forwarded_at && (
+                      <Button size="sm" variant="ghost" onClick={() => setForwardStudent(s)} title="Forward to Document Dept.">
+                        <Send size={13} className="text-[#933d18]" />
+                        <span className="text-xs ml-1 text-[#933d18]">Forward</span>
+                      </Button>
+                    )}
                     <Button
                       size="sm"
                       variant="ghost"
@@ -263,6 +275,10 @@ export default function SuperCenterStudents() {
             ))}
           </Tbody>
         </Table>
+      )}
+      {forwardStudent && (
+        <ForwardStudentModal student={forwardStudent} onClose={() => setForwardStudent(null)}
+          onDone={() => { setForwardStudent(null); fetchStudents(myCenterId) }} />
       )}
     </div>
   )

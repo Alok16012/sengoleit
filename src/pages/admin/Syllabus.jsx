@@ -3,8 +3,9 @@ import { supabase } from '../../lib/supabase'
 import PageHeader from '../../components/ui/PageHeader'
 import Button from '../../components/ui/Button'
 import { Plus, Trash2, Save, ScrollText, Search, X, ChevronLeft, ChevronRight, BookOpen, Upload, FileText, Eye, ChevronDown, Check, Download, Layers, Pencil } from 'lucide-react'
-import { generateSyllabusPDF } from '../../utils/generateSyllabusPDF'
+import { generateSyllabusPDF, generateAllSyllabusPDF } from '../../utils/generateSyllabusPDF'
 import { useAuth } from '../../context/AuthContext'
+import { fetchAllRows } from '../../utils/fetchAllRows'
 
 let _k = 0
 const uid = () => ++_k
@@ -191,7 +192,7 @@ export default function Syllabus() {
       supabase.from('programme_types').select('id, programme_type_name').order('programme_type_name'),
       supabase.from('academic_sessions').select('id, session_name').or('status.eq.Active,status.is.null').order('start_date', { ascending: true, nullsFirst: false }).order('session_name'),
       supabase.from('center_courses').select('fee_structure_id, status').eq('status', 'approved'),
-      supabase.from('syllabus_subjects').select('program_id, session_id'),
+      fetchAllRows(() => supabase.from('syllabus_subjects').select('program_id, session_id').order('id')),
     ])
     setStructs(fs.data || [])
     setPrograms(pr.data || [])
@@ -326,6 +327,28 @@ export default function Syllabus() {
       },
       subjects,
     )
+  }
+
+  // The syllabus of every course that has one — of the courses the filters show —
+  // in one PDF, a course to a page. The window opens on the click itself, or
+  // the browser blocks it as a popup.
+  async function downloadEvery() {
+    const list = base.filter(isDone).sort((a, b) => (a.programs.program_name || '').localeCompare(b.programs.program_name || ''))
+    if (!list.length) { alert('No course here has its syllabus added yet.'); return }
+    const win = window.open('', '_blank', 'width=900,height=760')
+    if (!win) { alert('Popup blocked. Please allow popups.'); return }
+    win.document.write(`<p style="font-family:sans-serif;padding:24px;color:#555">Preparing the syllabus of ${list.length} courses…</p>`)
+    const { data, error } = await fetchAllRows(() => supabase.from('syllabus_subjects')
+      .select('program_id, semester, paper_no, subject_code, subject_name, criteria, exam_date, sort_order')
+      .is('session_id', null).order('sort_order', { ascending: true }).order('id'))
+    if (error) { win.close(); alert('Could not read the syllabus: ' + error.message); return }
+    if (win.closed) return
+    win.document.open()
+    generateAllSyllabusPDF(list.map(s => {
+      const rows = data.filter(r => r.program_id === s.program_id && Number(r.semester))
+      const sems = [...new Set(rows.map(r => Number(r.semester)))].sort((a, b) => a - b)
+      return { programName: s.programs.program_name, sections: sems.map(semNo => ({ semNo, papers: rows.filter(r => Number(r.semester) === semNo) })) }
+    }).filter(c => c.sections.length), win)
   }
 
   function blankRow(sem = 1) {
@@ -645,6 +668,7 @@ export default function Syllabus() {
             <span className={`text-xs px-1.5 py-0.5 rounded-full ${tab === t.key ? 'bg-white/25' : 'bg-white/70'}`}>{t.count}</span>
           </button>
         ))}
+        <Button className="ml-auto" onClick={downloadEvery} disabled={!doneCount}><Download size={14} /> Download All Syllabus ({doneCount})</Button>
       </div>
 
       {loading ? (

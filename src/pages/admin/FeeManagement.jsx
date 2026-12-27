@@ -4,13 +4,14 @@ import { supabase } from '../../lib/supabase'
 import PageHeader from '../../components/ui/PageHeader'
 import ExportButtons from '../../components/ExportButtons'
 import Button from '../../components/ui/Button'
-import { Plus, Minus, Trash2, Save, GraduationCap, Pencil, List, Eye, Download, X, ChevronDown, Search, ChevronRight, Building2, Check, CalendarClock } from 'lucide-react'
+import { Plus, Minus, Trash2, Save, GraduationCap, Pencil, List, Eye, Download, X, ChevronDown, Search, ChevronRight, Building2, Check, CalendarClock, FileBadge } from 'lucide-react'
 import { validityState, validityLabel, todayISO } from '../../utils/feeValidity'
 import { generateFeePDF } from '../../utils/generateFeePDF'
 import { isCharged } from '../../utils/feeItems'
 import FeeCalculator from '../../components/admin/FeeCalculator'
 import { fetchAllRows } from '../../utils/fetchAllRows'
 import CenterCourses from './CenterCourses'
+import OtherFees from './OtherFees'
 import { useAuth } from '../../context/AuthContext'
 
 // category types:
@@ -588,6 +589,7 @@ export default function FeeManagement() {
         {[
           { key: 'master', label: 'Fee Master', icon: <List size={14} /> },
           { key: 'allot', label: 'Center Courses', icon: <Building2 size={14} /> },
+          { key: 'other', label: 'Other Fee', icon: <FileBadge size={14} /> },
         ].map(t => (
           <button key={t.key} onClick={() => setTab(t.key)}
             className={`flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold transition-all ${tab === t.key ? 'bg-white text-[#933d18] shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>
@@ -1438,6 +1440,7 @@ export default function FeeManagement() {
 
       {/* ══════════════ CENTER COURSES (ALLOTMENT) TAB ══════════════ */}
       {tab === 'allot' && <CenterCourses />}
+      {tab === 'other' && <OtherFees />}
     </div>
   )
 }

@@ -6,8 +6,9 @@ import Button from '../../components/ui/Button'
 import { SearchableSelect } from '../../components/ui/SearchSelect'
 import { Search, X, Plus, Pencil, Save, ArrowLeft, Award, Layers, Eye, Download } from 'lucide-react'
 import { paperKeyOf } from '../../utils/fetchSyllabus'
-import { generateSchemePDF, generateFullSchemePDF } from '../../utils/generateSyllabusPDF'
+import { generateSchemePDF, generateFullSchemePDF, generateAllSchemesPDF } from '../../utils/generateSyllabusPDF'
 import { useAuth } from '../../context/AuthContext'
+import { fetchAllRows } from '../../utils/fetchAllRows'
 
 // Examination Scheme — what each paper of a course is worth.
 //
@@ -75,7 +76,7 @@ export default function Schemes() {
       supabase.from('programs').select('id, program_name, department_id, programme_type_id, duration, semester_year'),
       supabase.from('departments').select('id, name').order('name'),
       supabase.from('programme_types').select('id, programme_type_name').order('programme_type_name'),
-      supabase.from('syllabus_subjects').select('program_id'),
+      fetchAllRows(() => supabase.from('syllabus_subjects').select('program_id').order('id')),
     ])
     setPrograms(pr.data || [])
     setDepartments(dp.data || [])
@@ -87,7 +88,7 @@ export default function Schemes() {
 
     // error = add_scheme_papers.sql hasn't been run; the list still shows so
     // the admin can see which courses are waiting, with a hint at the top.
-    const sp = await supabase.from('scheme_papers').select('program_id')
+    const sp = await fetchAllRows(() => supabase.from('scheme_papers').select('program_id').order('id'))
     if (sp.error) { setMissingTable(true); setSchemeCount({}) }
     else {
       const m = {}
@@ -188,6 +189,35 @@ export default function Schemes() {
     const sems = [...new Set(rows.map(r => Number(r.semester)).filter(Boolean))].sort((a, b) => a - b)
     generateFullSchemePDF({ programName: p.program_name, session: 'All Sessions' },
       sems.map(semNo => ({ semNo, papers: rows.filter(r => Number(r.semester) === semNo) })), win)
+  }
+
+  // The scheme of every course that has one — of the courses the filters show —
+  // in one PDF, a course to a page.
+  async function downloadEvery() {
+    const list = base.filter(isDone).sort((a, b) => (a.program_name || '').localeCompare(b.program_name || ''))
+    if (!list.length) { alert('No course here has its scheme set yet.'); return }
+    const win = window.open('', '_blank', 'width=900,height=760')
+    if (!win) { alert('Popup blocked. Please allow popups.'); return }
+    win.document.write(`<p style="font-family:sans-serif;padding:24px;color:#555">Preparing ${list.length} schemes…</p>`)
+    const [subs, marks] = await Promise.all([
+      fetchAllRows(() => supabase.from('syllabus_subjects')
+        .select('program_id, semester, paper_no, subject_code, subject_name, criteria, sort_order')
+        .is('session_id', null).order('sort_order', { ascending: true }).order('id')),
+      fetchAllRows(() => supabase.from('scheme_papers')
+        .select('program_id, semester, paper_key, internal_marks, theory_marks, total_marks, credits')
+        .is('session_id', null).order('id')),
+    ])
+    const error = subs.error || marks.error
+    if (error) { win.close(); alert('Could not read the schemes: ' + error.message); return }
+    if (win.closed) return
+    const byKey = Object.fromEntries(marks.data.map(m => [`${m.program_id}__${m.semester}__${m.paper_key}`, m]))
+    win.document.open()
+    generateAllSchemesPDF(list.map(p => {
+      const rows = subs.data.filter(s => s.program_id === p.id && Number(s.semester))
+        .map(s => ({ ...s, ...(byKey[`${p.id}__${s.semester}__${paperKeyOf(s)}`] || {}) }))
+      const sems = [...new Set(rows.map(r => Number(r.semester)))].sort((a, b) => a - b)
+      return { programName: p.program_name, sections: sems.map(semNo => ({ semNo, papers: rows.filter(r => Number(r.semester) === semNo) })) }
+    }).filter(c => c.sections.length), win)
   }
 
   const downloadSemester = (p, semNo, rows) => generateSchemePDF(
@@ -382,6 +412,7 @@ export default function Schemes() {
             <span className={`text-xs px-1.5 py-0.5 rounded-full ${tab === t.key ? 'bg-white/25' : 'bg-white/70'}`}>{t.count}</span>
           </button>
         ))}
+        <Button className="ml-auto" onClick={downloadEvery} disabled={!doneCount}><Download size={14} /> Download All Schemes ({doneCount})</Button>
       </div>
 
       {loading ? (

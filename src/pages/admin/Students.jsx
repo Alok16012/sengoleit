@@ -5,7 +5,7 @@ import { Table, Thead, Tbody, Th, Td, Tr } from '../../components/ui/Table'
 import PageHeader from '../../components/ui/PageHeader'
 import Button from '../../components/ui/Button'
 import Badge from '../../components/ui/Badge'
-import { Plus, Search, Edit, Download, KeyRound, Copy, RefreshCw, X, Trash2, AlertTriangle, Eye, EyeOff, Send, BadgeCheck, FileText, CreditCard, ClipboardList, Award, FileSpreadsheet, FolderDown, Truck, Power, PowerOff } from 'lucide-react'
+import { Plus, Search, Edit, Download, KeyRound, Copy, RefreshCw, X, Trash2, AlertTriangle, Eye, EyeOff, Send, BadgeCheck, FileText, CreditCard, ClipboardList, Award, FileSpreadsheet, FolderDown, Truck, Power, PowerOff, FileUp, FileBadge } from 'lucide-react'
 import { generateStudentPDF } from '../../utils/generateStudentPDF'
 import { generateIDCard, generateRegistrationCertificate, isPhdProgram } from '../../utils/generateStudentCards'
 import { admitCardsForMany } from '../../utils/semesterAdmitCards'
@@ -16,8 +16,10 @@ import { exportCsv, exportPdf } from '../../utils/exportTable'
 import { matchesSearch } from '../../utils/studentSearch'
 import { generateAllDocumentsPDF } from '../../utils/generateAllDocumentsPDF'
 import ReRegistrationModal from '../../components/ReRegistrationModal'
+import { CertificateApplyModal } from '../../components/CertificateApply'
+import { OfficePendingDocsModal } from '../../components/PendingDocsModal'
 import { coursePeriod } from '../../utils/courseDuration'
-import { fetchReRegistrations, nextTerm, reRegState, reRegBlocker, courseComplete, semesterProgress } from '../../utils/reRegistration'
+import { fetchReRegistrations, nextTerm, reRegDone, reRegState, reRegBlocker, courseComplete, semesterProgress } from '../../utils/reRegistration'
 import { fetchExamEndDates } from '../../utils/examSettings'
 import { fetchCourierSems } from '../../utils/courierSems'
 import { fetchResultsForMany, fetchDeclaredSemesters } from '../../utils/semesterResults'
@@ -265,6 +267,8 @@ export default function Students() {
   // null until read, and then nobody is listed as due.
   const [reRegGate, setReRegGate] = useState(null)
   const [rrTab, setRrTab] = useState('complete')
+  const [applyStudent, setApplyStudent] = useState(null)       // Apply Now window
+  const [pendingDocsFor, setPendingDocsFor] = useState(null)   // Pending Documents window
   const [reRegStudent, setReRegStudent] = useState(null)
   // Every issued semester card, keyed by student id — lets the Admit Card
   // icon open a picker instead of only ever downloading the latest semester.
@@ -470,7 +474,7 @@ export default function Students() {
     const [pr, se, ce] = await Promise.all([
       supabase.from('programs').select('id, program_name, duration, complete_duration, semester_year'),
       supabase.from('academic_sessions').select('id, session_name, start_date'),
-      supabase.from('centers').select('id, center_name, center_code, super_center_id'),
+      supabase.from('centers').select('id, center_name, center_code, super_center_id, virtual_balance'),
     ])
     const byId = list => Object.fromEntries((list || []).map(x => [x.id, x]))
     const P = byId(pr.data), S = byId(se.data), C = byId(ce.data)
@@ -484,11 +488,11 @@ export default function Students() {
 
   async function fetchData() {
     setLoading(true)
-    const FULL = 'id, student_name, fathers_name, photo_url, tc_url, migration_url, signature_url, aadhar_url, aadhar_back_url, declaration_url, tenth_marksheet_url, twelfth_marksheet_url, enrollment_no, registration_no, admission_number, mobile_no, gender, date_of_birth, status, date_of_submission, date_of_admission, created_at, entry_type, semester_year, fee_collected, fee_held, coupon_discount, course_coupon_discount, fee_sharing_pct, is_hidden, center_id, programme_id, session_id, exam_forwarded_at, admit_card_released_at, exam_result_status, exam_result_obtained_marks, exam_result_total_marks, exam_result_marksheet_url, exam_result_declared_at, exam_result_remarks, programs(program_name, duration, complete_duration, semester_year), academic_sessions(session_name, start_date), centers(center_name, center_code, super_center_id)'
+    const FULL = 'id, student_name, fathers_name, photo_url, tc_url, migration_url, signature_url, aadhar_url, aadhar_back_url, declaration_url, tenth_marksheet_url, twelfth_marksheet_url, enrollment_no, registration_no, admission_number, mobile_no, gender, date_of_birth, status, date_of_submission, date_of_admission, created_at, entry_type, semester_year, fee_collected, fee_held, coupon_discount, course_coupon_discount, fee_sharing_pct, is_hidden, center_id, programme_id, session_id, exam_forwarded_at, admit_card_released_at, exam_result_status, exam_result_obtained_marks, exam_result_total_marks, exam_result_marksheet_url, exam_result_declared_at, exam_result_remarks, programs(program_name, duration, complete_duration, semester_year), academic_sessions(session_name, start_date), centers(center_name, center_code, super_center_id, virtual_balance)'
     // Fallback for DBs where the exam-result / admit-card columns are not yet
     // created (run_all_migrations.sql not applied) — students still list; only
     // the admit-card / result actions stay inactive.
-    const MIN = 'id, student_name, fathers_name, photo_url, tc_url, migration_url, signature_url, aadhar_url, aadhar_back_url, declaration_url, tenth_marksheet_url, twelfth_marksheet_url, enrollment_no, registration_no, admission_number, mobile_no, gender, date_of_birth, status, date_of_submission, date_of_admission, created_at, entry_type, semester_year, fee_collected, fee_held, coupon_discount, course_coupon_discount, fee_sharing_pct, is_hidden, center_id, programme_id, session_id, exam_forwarded_at, programs(program_name, duration, complete_duration, semester_year), academic_sessions(session_name, start_date), centers(center_name, center_code, super_center_id)'
+    const MIN = 'id, student_name, fathers_name, photo_url, tc_url, migration_url, signature_url, aadhar_url, aadhar_back_url, declaration_url, tenth_marksheet_url, twelfth_marksheet_url, enrollment_no, registration_no, admission_number, mobile_no, gender, date_of_birth, status, date_of_submission, date_of_admission, created_at, entry_type, semester_year, fee_collected, fee_held, coupon_discount, course_coupon_discount, fee_sharing_pct, is_hidden, center_id, programme_id, session_id, exam_forwarded_at, programs(program_name, duration, complete_duration, semester_year), academic_sessions(session_name, start_date), centers(center_name, center_code, super_center_id, virtual_balance)'
 
     // Last resort: no embedded joins at all. Programme / session / centre are
     // looked up separately and attached, so a join PostgREST refuses (an
@@ -576,8 +580,12 @@ export default function Students() {
   // re-registration is still to be done: the current term is finished and the
   // next not requested, or a request is waiting or was rejected. Someone who
   // re-registered once and now owes the next term is Pending, not Complete.
+  //
+  // An approved request counts only while the student is in the term it was for
+  // (or past it): one moved back to an earlier term has not re-registered.
   const rrTabOf = (s) => {
-    const last = reReg?.[s.id]
+    const req = reReg?.[s.id]
+    const last = req?.status === 'Approved' && !reRegDone(s, req) ? null : req
     if (last && last.status !== 'Approved') return 'pending'
     if (s.status === 'Approved' && reReg && reRegGate
       && reRegState(s, { reReg, admitCards, ...reRegGate }) === 'due') return 'pending'
@@ -665,20 +673,36 @@ export default function Students() {
     if (st === 'final' || !may('students.re_register')) return null
     if (st === 'due') return { label: 'Re-Registration', icon, onClick: () => setReRegStudent(s) }
     return { label: 'Re-Registration', icon, disabled: true,
-      note: st === 'waiting' ? 'Exams are not over yet' : reRegBlocker(s, { admitCards, ...reRegGate })?.label }
+      note: st === 'waiting' ? 'Exams are not over yet' : reRegBlocker(s, { admitCards, reReg, ...reRegGate })?.label }
   }
 
-  const actionsFor = s => [
+  // The same action as a button in the RR column, or why it cannot be done.
+  function rrButton(s) {
+    const a = reRegAction(s)
+    if (!a) return <span className="text-gray-300 text-xs">—</span>
+    if (a.disabled) return <span className="block text-[11px] text-gray-500 max-w-[130px] whitespace-normal">{a.note}</span>
+    return <Button size="sm" className="whitespace-nowrap" onClick={a.onClick}><RefreshCw size={13} /> Re-Register</Button>
+  }
+
+  const examAction = s => s.status === 'Approved' && (s.exam_forwarded_at
+    ? { label: 'In Exam Section', icon: <BadgeCheck size={14} className="text-emerald-600" />, disabled: true, note: 'Already forwarded' }
+    : may('exam_section.admit_cards') && { label: 'Forward to Exam Section', icon: <Send size={14} />, onClick: () => forwardToExam(s) })
+
+  // The RR tab is for re-registering: its menu holds only that and the Exam
+  // Section. Everything else is on the other tabs.
+  const actionsFor = s => (onRR ? [reRegAction(s), examAction(s)] : [
     may('students.edit')
       ? { label: 'Edit', icon: <Edit size={14} />, onClick: () => navigate(`/admin/students/edit/${s.id}`) }
       : { label: 'View', icon: <Eye size={14} />, onClick: () => navigate(`/admin/students/view/${s.id}`) },
     (docLinks(s).length > 0 || may('students.documents')) && { label: 'Documents', icon: <FileText size={14} />, onClick: () => setDocsStudent(s) },
+    // Papers the office has received itself: scan, or hard copy with who took it.
+    may('students.upload_docs') && { label: 'Pending Documents', icon: <FileUp size={14} />, onClick: () => setPendingDocsFor(s) },
+    // Certificates, once every semester is declared and passed.
+    statusFilter === 'Course Complete' && may('students.edit') && { label: 'Apply Now', icon: <FileBadge size={14} />, onClick: () => setApplyStudent(s) },
     may('students.documents') && { label: 'Download Form', icon: <Download size={14} />, onClick: () => handleDownload(s.id) },
     may('students.credentials') && { label: 'Login Credentials', icon: <KeyRound size={14} />, onClick: () => setCredStudentId(s.id) },
     reRegAction(s),
-    s.status === 'Approved' && (s.exam_forwarded_at
-      ? { label: 'In Exam Section', icon: <BadgeCheck size={14} className="text-emerald-600" />, disabled: true, note: 'Already forwarded' }
-      : may('exam_section.admit_cards') && { label: 'Forward to Exam Section', icon: <Send size={14} />, onClick: () => forwardToExam(s) }),
+    examAction(s),
     activeReady && may('students.activate') && (s.is_active === false
       ? { label: 'Activate', icon: <Power size={14} className="text-emerald-600" />, onClick: () => toggleActive(s) }
       : { label: 'Deactivate', icon: <PowerOff size={14} />, onClick: () => toggleActive(s) }),
@@ -686,7 +710,7 @@ export default function Students() {
       ? { label: 'Unhide', icon: <Eye size={14} />, onClick: () => toggleHide(s) }
       : { label: 'Hide', icon: <EyeOff size={14} />, onClick: () => toggleHide(s) }),
     may('students.delete') && { label: 'Delete', icon: <Trash2 size={14} />, tone: 'danger', onClick: () => { setRefundOnDelete(false); setDeleteTarget(s) } },
-  ]
+  ])
 
   // "1st Semester → 2nd Semester" as "1st Sem → 2nd Sem", to fit the column.
   const shortTerm = t => String(t || '').replace(/\bSemester\b/gi, 'Sem')
@@ -741,6 +765,7 @@ export default function Students() {
     { header: 'Status', value: s => s.status || '' },
     { header: 'Courier', value: s => courierLabel(courier?.[s.id]) },
     { header: 'Re-Registration', value: s => (reReg?.[s.id] ? `${reReg[s.id].from_term} → ${reReg[s.id].to_term} · ${reReg[s.id].status}` : '') },
+    ...(onRR ? [{ header: 'Center Wallet Balance', value: s => (s.centers ? Math.round(Number(s.centers.virtual_balance) || 0) : '') }] : []),
   ]
   const exportMeta = () => {
     const m = []
@@ -1170,13 +1195,15 @@ export default function Students() {
               <Th>Entry</Th>
               {!lookup && <Th>Entered On</Th>}
               <Th>Status</Th>
+              {onRR && <Th>Wallet Balance</Th>}
+              {onRR && <Th>RR</Th>}
               <Th>Courier</Th>
               <Th>Actions</Th>
             </tr>
           </Thead>
           <Tbody>
             {filtered.length === 0 ? (
-              <Tr><Td colSpan={16} className="text-center text-gray-400 py-12">
+              <Tr><Td colSpan={18} className="text-center text-gray-400 py-12">
                 {lookupReady ? 'No students found' : 'Search by at least two of: student name, father name, date of birth, enrollment no.'}
               </Td></Tr>
             ) : filtered.map((s, i) => (
@@ -1242,6 +1269,13 @@ export default function Students() {
                     )
                   })() : <Badge status={s.status?.toLowerCase()}>{s.status || 'Pending'}</Badge>}
                 </Td>
+                {/* The center's money, seen before re-registering from it. */}
+                {onRR && (
+                  <Td className={`text-xs font-bold whitespace-nowrap ${Number(s.centers?.virtual_balance) > 0 ? 'text-emerald-700' : 'text-red-600'}`}>
+                    {s.centers ? `₹${Math.round(Number(s.centers.virtual_balance) || 0).toLocaleString('en-IN')}` : '—'}
+                  </Td>
+                )}
+                {onRR && <Td>{rrButton(s)}</Td>}
                 <Td>
                   {/* Documents (and, for a Marksheet, which semesters) that have
                       gone by courier (Courier Details). */}
@@ -1297,6 +1331,14 @@ export default function Students() {
           onClose={() => setReRegStudent(null)}
           onDone={() => { setReRegStudent(null); fetchData() }}
         />
+      )}
+
+      {applyStudent && (
+        <CertificateApplyModal student={applyStudent} onClose={() => setApplyStudent(null)}
+          onPendingDocs={may('students.upload_docs') ? () => { setPendingDocsFor(applyStudent); setApplyStudent(null) } : undefined} />
+      )}
+      {pendingDocsFor && (
+        <OfficePendingDocsModal student={pendingDocsFor} onClose={() => setPendingDocsFor(null)} onDone={fetchData} />
       )}
 
       {regCardStudent && (

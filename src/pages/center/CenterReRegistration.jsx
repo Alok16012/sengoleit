@@ -6,7 +6,7 @@ import PageHeader from '../../components/ui/PageHeader'
 import Button from '../../components/ui/Button'
 import { Search, RefreshCw, CheckCircle, Clock } from 'lucide-react'
 import ReRegistrationModal from '../../components/ReRegistrationModal'
-import { fetchReRegistrations, nextTerm, reRegBlocker, reRegState } from '../../utils/reRegistration'
+import { fetchReRegistrations, nextTerm, reRegBlocker, reRegDone, reRegState } from '../../utils/reRegistration'
 import { admitCardsForMany } from '../../utils/semesterAdmitCards'
 import { fetchDeclaredSemesters } from '../../utils/semesterResults'
 import { fetchExamEndDates, examEndDateFor } from '../../utils/examSettings'
@@ -18,8 +18,8 @@ import { formatDate } from '../../utils/formatDate'
 // student's row in the Status List — this is the same action, given the screen
 // a recurring termly job needs.
 //
-// The centre only RAISES; the university's Account Dept verifies and takes the
-// fee. Nothing here moves money.
+// The centre RAISES the request and its fee is held from the wallet there and
+// then; the university's Account Dept verifies it.
 const FILTERS = [
   { key: 'due', label: 'Can Re-Register' },
   { key: 'waiting', label: 'Exams Not Over' },
@@ -124,7 +124,7 @@ export default function CenterReRegistration() {
           </div>
 
           <p className="text-[11px] text-gray-400 mb-3">
-            A student becomes available once their current term is finished — its admit card issued and its result declared by the Examination Section. Raise the request here; the university's Account Dept verifies it and collects the fee, and the admit card for the next semester opens only after that.
+            A student becomes available once their current term is finished — its admit card issued and its result declared by the Examination Section. Raise the request here — for the next semester or for several together. The fee leaves your wallet when you send it: 100% of every semester whose Admit Card Issue Date has come, 50% of the others. The university's Account Dept then verifies it.
           </p>
 
           {loading ? (
@@ -197,9 +197,9 @@ export default function CenterReRegistration() {
                             className="inline-flex items-center gap-1 text-[10px] font-bold text-gray-600 bg-gray-100 px-2 py-1 rounded-lg whitespace-nowrap"
                             title="The current term has to be examined before the next one can be registered into."
                           >
-                            <Clock size={11} /> {reRegBlocker(s, { admitCards, results })?.label}
+                            <Clock size={11} /> {reRegBlocker(s, { admitCards, results, reReg })?.label}
                           </span>
-                        ) : req?.status === 'Approved' ? (
+                        ) : reRegDone(s, req) ? (
                           // Context, not a blocker: last term's re-registration
                           // went through; the next one can still be raised.
                           <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-1 rounded-lg whitespace-nowrap">

@@ -15,7 +15,7 @@ import { fetchExamDates, fetchExamEndDates, examEndDateFor, dateReached } from '
 import { fetchResultsForMany } from '../../utils/semesterResults'
 import { computeSemesterFeeStatus, sessionDueSemester } from '../../utils/courseFee'
 import { admitCardsFor, admitCardsForMany, pickCardRows, saveAdmitCard, updateAdmitCardSubjects, setAdmitCardVisible, deleteAdmitCard } from '../../utils/semesterAdmitCards'
-import { termForSemester, currentSemOf } from '../../utils/reRegistration'
+import { termForSemester, admitSemOf, resultSemOf, spanSems, fetchReRegistrations } from '../../utils/reRegistration'
 import { paperKeyOf } from '../../utils/fetchSyllabus'
 import { isPhdStudent } from '../../utils/isPhdStudent'
 import { recordFeeDeduction } from '../../utils/feeLedger'
@@ -232,6 +232,7 @@ export default function ExamSection() {
   const [resultTab, setResultTab] = useState('student')   // 'student' | 'special'
   const [resTab, setResTab] = useState(() => ['pending', 'awaiting', 'done', 'print', 'all'].find(k => mayTab('exam_section', 'result', k)) || 'pending')         // 'awaiting' | 'pending' | 'done' | 'all'
   const [results, setResults] = useState({})              // `${id}__${sem}` -> row
+  const [reReg, setReReg] = useState({})                  // latest re-registration per student
   const [examEnds, setExamEnds] = useState({})            // `${session}:${sem}` -> end date
   // Courses that have a syllabus added — the source for the Exam Schedules list.
   const [syllabusCourses, setSyllabusCourses] = useState([])
@@ -364,6 +365,7 @@ export default function ExamSection() {
     // pending, which is the safer way round for a queue.
     setAdmitCards(await admitCardsForMany(forwarded.map(s => s.id)) || {})
     setResults(await fetchResultsForMany(forwarded.map(s => s.id)) || {})
+    setReReg(await fetchReRegistrations(forwarded.map(s => s.id)) || {})
     setExamEnds(await fetchExamEndDates(forwarded.map(s => s.session_id)))
     setLoading(false)
   }
@@ -422,7 +424,7 @@ export default function ExamSection() {
   // The Result list as it stands — tab, search and filters applied.
   const resultStatusText = (s) => {
     const st = resultStateOf(s)
-    return `Sem ${currentSemOf(s)} · ${st === 'done' ? 'declared' : st}`
+    return `Sem ${resultSem(s)} · ${st === 'done' ? 'declared' : st}`
   }
   const resultPct = (r) => {
     const o = parseFloat(r.obtained_marks), t = parseFloat(r.total_marks)
@@ -768,8 +770,13 @@ export default function ExamSection() {
   //
   // Has THIS semester's card been issued? Cards for earlier semesters do not
   // count — the whole point is to spot who is waiting after a re-registration.
-  const currentCardDone = (s) =>
-    (admitCards?.[s.id] || []).some(c => Number(c.semester) === currentSemOf(s))
+  //
+  // A student re-registered through several semesters at once owes each of them
+  // in turn: the first without a card, and the first with a card and no result.
+  const admitSem = (s) => admitSemOf(s, reReg[s.id], admitCards)
+  const resultSem = (s) => resultSemOf(s, reReg[s.id], admitCards, results)
+  const cardDone = (s, sem) => (admitCards?.[s.id] || []).some(c => Number(c.semester) === sem)
+  const currentCardDone = (s) => cardDone(s, admitSem(s))
 
   // Department / type / session / search, but NOT the admit-card tab — the tab
   // counts are taken from this, so they stay put as the tab is switched.
@@ -794,17 +801,21 @@ export default function ExamSection() {
   //   done     — declared (Pass / Fail)
   //   awaiting — the semester's exams have not finished yet, so nothing is due
   //   pending  — exams over (or no date set) and no result entered
+  // The exam end date of that semester (a term is two semesters in a Year course).
+  const resultExamEnd = (s) => examEndDateFor(s, examEnds,
+    spanSems(s, reReg[s.id]).length > 1 ? termForSemester(s, resultSem(s)).n : undefined)
   const resultStateOf = (s) => {
-    const r = results[`${s.id}__${currentSemOf(s)}`]
+    const sem = resultSem(s)
+    const r = results[`${s.id}__${sem}`]
     if (r && r.status && r.status !== 'Pending') return 'done'
-    const end = examEndDateFor(s, examEnds)
+    const end = resultExamEnd(s)
     if (end && new Date(end) > new Date()) return 'awaiting'
     return 'pending'
   }
   // Student Entry (Result) shows only students whose current-semester admit
   // card has been issued. A student forwarded but not yet issued a card stays
   // in the Student List tab, not here — the centre still owes the card.
-  const resultEligible = (s) => currentCardDone(s)
+  const resultEligible = (s) => spanSems(s, reReg[s.id]).some(sem => cardDone(s, sem))
   // Done splits in two once results start going to Print: a student with a
   // declared semester still to send stays in Done, one whose every declared
   // semester has been sent moves to Print. The tab counts and the list both
@@ -1005,7 +1016,7 @@ export default function ExamSection() {
                     )}
                     {(() => {
                       const locked = isAdmitLocked(s)
-                      const sem = currentSemOf(s)
+                      const sem = admitSem(s)
                       const done = currentCardDone(s)
                       return (
                         <>
@@ -1173,11 +1184,11 @@ export default function ExamSection() {
                     const style = st === 'done' ? 'bg-emerald-50 text-emerald-700'
                       : st === 'awaiting' ? 'bg-blue-50 text-blue-700'
                         : 'bg-amber-50 text-amber-700'
-                    const end = examEndDateFor(s, examEnds)
+                    const end = resultExamEnd(s)
                     return (
                       <span className={`text-[10px] font-bold px-2 py-1 rounded whitespace-nowrap ${style}`}
                         title={st === 'awaiting' && end ? `Examinations end ${formatDate(end)}` : ''}>
-                        Sem {currentSemOf(s)} · {st === 'done' ? 'declared' : st}
+                        Sem {resultSem(s)} · {st === 'done' ? 'declared' : st}
                       </span>
                     )
                   })()}

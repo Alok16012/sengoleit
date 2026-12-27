@@ -1,50 +1,57 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { X, RefreshCw, Wallet, CheckCircle2, AlertTriangle } from 'lucide-react'
 import Button from './ui/Button'
+import { supabase } from '../lib/supabase'
 import { formatDate } from '../utils/formatDate'
 import {
-  nextTerm, reRegistrationFee, requestReRegistration,
-  approveReRegistration, rejectReRegistration,
+  nextTerm, termChoices, loadReRegBasis, planReRegistration,
+  requestReRegistration, approveReRegistration, rejectReRegistration,
 } from '../utils/reRegistration'
 
-// Re-Registration for one student.
+const money = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`
+
+// Re-Registration for one student, into the next term or through several.
 //   mode="request" — the centre raises it, and the fee leaves its wallet here
 //   mode="review"  — the admin approves (crediting the held fee to the student)
 //                    or rejects it (returning the fee to the centre)
 export default function ReRegistrationModal({ student, request, mode, onClose, onDone }) {
-  const [info, setInfo] = useState(null)
+  const [basis, setBasis] = useState(null)      // course fee + issue dates
+  const [wallet, setWallet] = useState(null)    // the centre's balance
   const [remarks, setRemarks] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
 
   const term = nextTerm(student)
+  const choices = termChoices(student)
+  const [toN, setToN] = useState(() => (request ? parseInt(request.to_term, 10) : term.current + 1) || term.current + 1)
+  const isDecided = !!request && request.status !== 'Pending'
+  const alreadyHeld = !!request?.held_at
+  const centerId = student.center_id || student.centers?.id || request?.center_id
 
   useEffect(() => {
     let alive = true
-    reRegistrationFee(student)
-      .then(r => { if (alive) setInfo(r) })
-      .catch(() => { if (alive) setInfo({ fee: 0, hold: 0 }) })
+    loadReRegBasis(student)
+      .then(b => { if (alive) setBasis(b) })
+      .catch(() => { if (alive) setErr('The course fee could not be read. Close this and try again.') })
+    if (centerId) {
+      supabase.from('centers').select('virtual_balance').eq('id', centerId).maybeSingle()
+        .then(({ data }) => { if (alive && data) setWallet(Math.round(Number(data.virtual_balance) || 0)) })
+    }
     return () => { alive = false }
-  }, [student])
+  }, [student, centerId])
 
-  // Money that is already out of the wallet is shown as it stands. Only a
-  // request still waiting to be charged — one raised before holds moved to
-  // request time — is re-capped against what the term lacks today, since the
-  // Exam Section may have collected it since (its admit-card Collect flow).
-  // Approved/Rejected requests show fee_amount as-is: the transaction is done.
-  const alreadyHeld = !!request?.held_at
-  const isDecided = request && (request.status === 'Approved' || request.status === 'Rejected')
-  const holdAmount = !request
-    ? (info?.hold ?? 0)
-    : alreadyHeld || isDecided
-      ? Number(request.fee_amount || 0)
-      : Math.min(Number(request.fee_amount || 0), info?.outstanding ?? Number(request.fee_amount || 0))
+  const plan = useMemo(() => (basis ? planReRegistration(student, basis, toN) : null), [student, basis, toN])
+
+  // What a request holds, or will: money already out of the wallet is shown as
+  // it stands, and so is a decided one — that transaction is done.
+  const held = request ? Number(request.fee_amount || 0) : 0
+  const short = mode === 'request' && !request && plan && wallet != null && wallet < plan.pay
 
   async function submit() {
     setBusy(true); setErr('')
-    let res
-    if (mode === 'request') res = await requestReRegistration({ student, remarks })
-    else res = await approveReRegistration(request)
+    const res = mode === 'request'
+      ? await requestReRegistration({ student, toN, quoted: plan.pay, remarks })
+      : await approveReRegistration(request)
     setBusy(false)
     if (res?.error) { setErr(res.error.message || 'Could not complete this.'); return }
     onDone?.()
@@ -59,11 +66,11 @@ export default function ReRegistrationModal({ student, request, mode, onClose, o
     onDone?.()
   }
 
-  const money = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`
+  const num = 'px-2 py-2 text-right whitespace-nowrap'
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4" onClick={onClose}>
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md" onClick={e => e.stopPropagation()}>
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[92vh] flex flex-col" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
           <div className="flex items-center gap-2">
             <RefreshCw size={17} className="text-[#933d18]" />
@@ -75,7 +82,7 @@ export default function ReRegistrationModal({ student, request, mode, onClose, o
           <button onClick={onClose} className="text-gray-400 hover:text-gray-700"><X size={18} /></button>
         </div>
 
-        <div className="p-5 space-y-4">
+        <div className="p-5 space-y-4 overflow-y-auto">
           {term.atEnd && !request ? (
             <div className="flex items-start gap-2 bg-amber-50 border border-amber-200 rounded-xl p-3 text-sm text-amber-800">
               <AlertTriangle size={15} className="mt-0.5 shrink-0" />
@@ -83,72 +90,111 @@ export default function ReRegistrationModal({ student, request, mode, onClose, o
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="bg-gray-50 rounded-xl p-3">
                   <p className="text-[11px] text-gray-400">Current</p>
                   <p className="text-sm font-bold text-gray-800">{request?.from_term || term.currentLabel}</p>
                 </div>
                 <div className="bg-[#933d18]/5 rounded-xl p-3">
-                  <p className="text-[11px] text-gray-400">Re-registering into</p>
-                  <p className="text-sm font-bold text-[#933d18]">{request?.to_term || term.nextLabel}</p>
+                  <p className="text-[11px] text-gray-400">Re-register up to</p>
+                  {request || choices.length < 2 ? (
+                    <p className="text-sm font-bold text-[#933d18]">{request?.to_term || term.nextLabel}</p>
+                  ) : (
+                    <select value={toN} onChange={e => { setToN(Number(e.target.value)); setErr('') }} disabled={busy}
+                      className="w-full bg-white border border-[#933d18]/20 rounded-lg px-2 py-1 text-sm font-bold text-[#933d18] focus:outline-none focus:ring-2 focus:ring-[#933d18]/30">
+                      {choices.map(c => <option key={c.n} value={c.n}>{c.label}</option>)}
+                    </select>
+                  )}
+                </div>
+                <div className={`rounded-xl p-3 ${short ? 'bg-red-50' : 'bg-gray-50'}`}>
+                  <p className="text-[11px] text-gray-400 flex items-center gap-1"><Wallet size={11} /> Center wallet balance</p>
+                  <p className={`text-sm font-bold ${short ? 'text-red-700' : 'text-gray-800'}`}>{wallet == null ? '—' : money(wallet)}</p>
                 </div>
               </div>
 
-              <div className="bg-gray-50 rounded-xl p-3 space-y-1.5">
-                <div className="flex items-center gap-1.5 text-[11px] font-bold text-gray-400 uppercase tracking-wide">
-                  <Wallet size={12} /> Fee
-                </div>
-                {info == null && !request ? (
-                  <p className="text-sm text-gray-400">Calculating…</p>
-                ) : (
-                  <>
-                    {!request && (
-                      <>
-                        {/* The centre's share is what it actually pays, so that
-                            is the headline. The university's full fee is shown
-                            under it only when sharing takes a cut — otherwise
-                            one number quietly stood for two different things. */}
-                        <p className="text-xs text-gray-500">
-                          {term.nextLabel} fee (your share): <span className="font-semibold text-gray-700">{money(info?.fee)}</span>
+              {isDecided ? (
+                <p className="text-sm bg-gray-50 rounded-xl p-3">
+                  <span className="text-gray-500">{request.status === 'Approved' ? 'Collected for this re-registration: ' : 'Returned to the centre: '}</span>
+                  <span className="font-black text-[#933d18]">{money(held)}</span>
+                </p>
+              ) : !plan ? (
+                <p className="text-sm text-gray-400">Calculating…</p>
+              ) : (
+                <>
+                  <div className="border border-gray-100 rounded-xl overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead className="bg-gray-50 text-gray-500">
+                        <tr>
+                          <th className="px-2 py-2 text-left font-bold">Semester</th>
+                          <th className="px-2 py-2 text-left font-bold whitespace-nowrap">Admit Card Issue Date</th>
+                          <th className={`${num} font-bold`}>Total Fee</th>
+                          <th className={`${num} font-bold`}>Already Paid</th>
+                          <th className={`${num} font-bold`}>Deduct Now</th>
+                          <th className={`${num} font-bold`}>Remaining</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-100">
+                        {plan.rows.map(r => (
+                          <tr key={r.sem}>
+                            <td className="px-2 py-2 font-semibold text-gray-800 whitespace-nowrap">Semester {r.sem}</td>
+                            <td className="px-2 py-2 whitespace-nowrap">
+                              {r.issueDate ? formatDate(r.issueDate) : <span className="text-gray-400">Not set</span>}
+                              <span className={`ml-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded ${r.issued ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>{r.pct}%</span>
+                            </td>
+                            <td className={num}>{money(r.fee)}</td>
+                            <td className={`${num} text-gray-500`}>{money(r.already)}</td>
+                            <td className={`${num} font-bold text-[#933d18]`}>{money(r.pay)}</td>
+                            <td className={`${num} text-gray-500`}>{money(r.remaining)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot className="bg-gray-50 font-bold text-gray-800">
+                        <tr>
+                          <td className="px-2 py-2" colSpan={2}>Total</td>
+                          <td className={num}>{money(plan.fee)}</td>
+                          <td className={num}>{money(plan.already)}</td>
+                          <td className={`${num} text-[#933d18]`}>{money(plan.pay)}</td>
+                          <td className={num}>{money(plan.remaining)}</td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                  <p className="text-[11px] text-gray-500 leading-relaxed">
+                    Admit Card Issue Date has come: 100% of that semester's fee. Not come yet, or not set: 50%, and the remaining fee is collected when that semester's admit card is generated.
+                    {plan.sharingPct > 0 && ` Fees shown are after the centre's ${plan.sharingPct}% share.`}
+                  </p>
+                  {request ? (
+                    <div className="bg-[#933d18]/5 rounded-xl p-3 text-sm">
+                      <span className="text-gray-600">{alreadyHeld ? 'Already held from the centre\'s wallet: ' : 'To be taken from the centre\'s wallet: '}</span>
+                      <span className="font-black text-[#933d18]">{money(held)}</span>
+                      {held !== plan.pay && (
+                        <p className="text-[11px] text-amber-700 mt-1">
+                          Worked out today it is {money(plan.pay)}. {held < plan.pay
+                            ? 'The difference stays due and is collected when the admit card is generated.'
+                            : 'Anything the student does not owe goes back to the centre\'s wallet on approval.'}
                         </p>
-                        {Number(info?.sharingPct) > 0 && (
-                          <p className="text-[11px] text-gray-400">
-                            Full {term.nextLabel} fee {money(info?.grossFee)} — you keep {Number(info.sharingPct)}%,
-                            so {money(info?.fee)} is owed to the university.
-                          </p>
-                        )}
-                      </>
-                    )}
-                    {/* A ₹0 hold is the commonest thing a centre queries — it
-                        looks like the deduction failed. Say which of the two
-                        reasons it is instead of printing a bare zero. */}
-                    {!request && info && Number(info.hold) === 0 && (
-                      <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5">
-                        {Number(info.fee) === 0
-                          ? `No fee is set for ${term.nextLabel} in this course's fee structure, so there is nothing to hold.`
-                          : `${term.nextLabel}'s fee is already collected for this student, so nothing is held — approving only moves the term forward.`}
-                      </p>
-                    )}
-                    <p className="text-sm">
-                      <span className="text-gray-500">
-                        {!request ? 'Held from the centre\'s wallet now: '
-                          : isDecided ? 'Collected at approval: '
-                          : alreadyHeld ? 'Already held from the centre\'s wallet: '
-                          : 'To be held from the centre\'s wallet: '}
-                      </span>
-                      <span className="font-black text-[#933d18]">{money(holdAmount)}</span>
-                    </p>
-                    {/* Old requests (before held_at existed) that were approved with a
-                        non-zero fee_amount may show the full amount here — say so
-                        plainly so the centre doesn't think it's about to pay again. */}
-                    {isDecided && !alreadyHeld && Number(holdAmount) > 0 && (
-                      <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 mt-1">
-                        This request was approved before wallet-holds were introduced. The ₹{Number(holdAmount).toLocaleString('en-IN')} was charged at approval time from your wallet.
-                      </p>
-                    )}
-                  </>
-                )}
-              </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between bg-[#933d18]/5 rounded-xl p-3">
+                      <span className="text-sm font-semibold text-gray-700">Total Deduction Amount</span>
+                      <span className="text-lg font-black text-[#933d18]">{money(plan.pay)}</span>
+                    </div>
+                  )}
+                  {plan.noFee && !request && (
+                    <div className="flex items-start gap-2 bg-red-50 border border-red-200 rounded-xl p-3 text-sm text-red-700">
+                      <AlertTriangle size={15} className="mt-0.5 shrink-0" />
+                      <span>The course fee of this program is not set in Fee Management, or it could not be read. Re-registration cannot be sent without it.</span>
+                    </div>
+                  )}
+                  {short && (
+                    <div className="flex items-start gap-2 bg-red-50 border border-red-200 rounded-xl p-3 text-sm text-red-700">
+                      <AlertTriangle size={15} className="mt-0.5 shrink-0" />
+                      <span>The center's wallet is short by {money(plan.pay - wallet)}. Recharge it, or choose fewer semesters.</span>
+                    </div>
+                  )}
+                </>
+              )}
 
               {request && (
                 <p className="text-xs text-gray-500">
@@ -163,14 +209,10 @@ export default function ReRegistrationModal({ student, request, mode, onClose, o
                   <input value={remarks} onChange={e => setRemarks(e.target.value)}
                     className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#933d18]/30"
                     placeholder="Anything the university should know" />
+                  <p className="text-[11px] text-gray-400 mt-2">
+                    The amount leaves the center's wallet as soon as the request is sent. It comes straight back if the university rejects it.
+                  </p>
                 </div>
-              )}
-
-              {mode === 'request' && !request && (
-                <p className="text-[11px] text-gray-400">
-                  This amount leaves your wallet as soon as you send the request.
-                  It comes straight back if the university rejects it.
-                </p>
               )}
             </>
           )}
@@ -188,7 +230,7 @@ export default function ReRegistrationModal({ student, request, mode, onClose, o
             <Button variant="secondary" size="md" onClick={reject} disabled={busy}>Reject</Button>
           )}
           {!(term.atEnd && !request) && (
-            <Button variant="primary" size="md" onClick={submit} disabled={busy || (mode === 'request' && info == null)}>
+            <Button variant="primary" size="md" onClick={submit} disabled={busy || short || (mode === 'request' && (!plan || plan.noFee))}>
               <CheckCircle2 size={14} />
               {busy ? 'Working…'
                 : mode !== 'review' ? 'Send Request'

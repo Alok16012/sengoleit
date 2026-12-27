@@ -264,7 +264,7 @@ export default function Programs() {
       {loading ? (
         <div className="flex items-center justify-center py-20 text-gray-400 text-sm">Loading...</div>
       ) : (
-        <Table>
+        <Table stickyScroll>
           <Thead>
             <tr>
               <Th className="w-10">

@@ -14,6 +14,8 @@ import { ListChecks, CalendarDays, FlaskConical, Edit, Trash2, Plus, Search, Eye
 import CommissionRecipients from '../../components/admin/CommissionRecipients'
 import { ENTRY_TYPES } from '../../utils/entryTypes'
 import { useAuth } from '../../context/AuthContext'
+import { fetchAllRows } from '../../utils/fetchAllRows'
+import { totalRecharge } from '../../utils/allPayments'
 
 const APPROVAL_COLORS = {
   pending: 'bg-amber-50 text-amber-700 border border-amber-200',
@@ -25,6 +27,7 @@ export default function Centers() {
   const { may } = useAuth()
   const [data, setData] = useState([])
   const [loading, setLoading] = useState(true)
+  const [recharged, setRecharged] = useState(null)   // center id -> its verified recharges; null = could not be read
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
   // 'all' | super center id — kept in the address, so the count on the Super
@@ -66,7 +69,16 @@ export default function Centers() {
       .order('created_at', { ascending: false })
     if (error) console.error('Centers fetch error:', error)
     setData(data || [])
-    await fetchCommissions()
+    const [rech] = await Promise.all([
+      fetchAllRows(() => supabase.from('recharge_requests').select('center_id, amount, status, notes').eq('status', 'verified').order('id')),
+      fetchCommissions(),
+    ])
+    const by = {}
+    for (const r of rech.data || []) (by[r.center_id] ||= []).push(r)
+    // A staff role that cannot read recharges gets an empty list, not an error —
+    // that must show as unknown, not as "nothing recharged".
+    const canRead = ['account_dept.view', 'wallet_summary.view', 'payment_summary.view'].some(may)
+    setRecharged(rech.error || !canRead ? null : by)
     setLoading(false)
   }
 
@@ -338,8 +350,10 @@ export default function Centers() {
             { header: 'Login ID', value: c => c.email || '' },
             { header: 'Contact Person', value: c => c.contact_person || '' },
             { header: 'Staff Name', value: c => c.staff_name || '' },
-            { header: 'Phone', value: c => c.phone || c.contact_mobile || '' },
+            { header: 'Contact No', value: c => c.phone || c.contact_mobile || '' },
             { header: 'State', value: c => c.states?.state_name || '' },
+            ...(recharged ? [{ header: 'Total Recharge', value: c => totalRecharge(c, recharged[c.id]),
+              pdfValue: c => `₹${totalRecharge(c, recharged[c.id]).toLocaleString('en-IN')}` }] : []),
             { header: 'Wallet Balance', value: c => Number(c.virtual_balance || 0),
               pdfValue: c => `₹${Number(c.virtual_balance || 0).toLocaleString('en-IN')}` },
             { header: 'Fee Sharing', value: c => c.fee_sharing != null ? `${Number(c.fee_sharing).toFixed(0)}%` : '' },
@@ -365,8 +379,10 @@ export default function Centers() {
               <Th>Application No</Th>
               <Th>Login ID / Password</Th>
               <Th>Contact Person</Th>
+              <Th>Contact No</Th>
               <Th>Staff Name</Th>
               <Th>State</Th>
+              <Th>Total Recharge</Th>
               <Th>Virtual Balance</Th>
               <Th>Approval</Th>
               <Th>Status</Th>
@@ -377,7 +393,7 @@ export default function Centers() {
           </Thead>
           <Tbody>
             {filtered.length === 0 ? (
-              <Tr><Td colSpan={14} className="text-center text-gray-400 py-12">No centers found</Td></Tr>
+              <Tr><Td colSpan={16} className="text-center text-gray-400 py-12">No centers found</Td></Tr>
             ) : filtered.map((c, i) => (
               <Tr key={c.id}>
                 <Td className="text-gray-400 text-xs w-10">{i + 1}</Td>
@@ -438,8 +454,13 @@ export default function Centers() {
                   )}
                 </Td>
                 <Td className="text-gray-500">{c.contact_person || '—'}</Td>
+                <Td className="text-gray-600 text-xs whitespace-nowrap">{c.phone || c.contact_mobile || '—'}</Td>
                 <Td className="text-gray-500">{c.staff_name || '—'}</Td>
                 <Td className="text-gray-500 text-xs">{c.states?.state_name || '—'}</Td>
+                {/* Verified recharges till today, with the registration fee. */}
+                <Td className="font-semibold text-gray-800 whitespace-nowrap">
+                  {recharged ? `₹${totalRecharge(c, recharged[c.id]).toLocaleString('en-IN')}` : '—'}
+                </Td>
                 <Td>
                   <span className="font-semibold text-emerald-700">
                     ₹{Number(c.virtual_balance || 0).toLocaleString()}

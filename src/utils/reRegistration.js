@@ -3,7 +3,8 @@ import { computeSemesterFeeStatus } from './courseFee'
 import { recordFeeDeduction } from './feeLedger'
 import { admitCardsForMany } from './semesterAdmitCards'
 import { fetchDeclaredSemesters } from './semesterResults'
-import { examEndDateFor, fetchExamEndDates } from './examSettings'
+import { examEndDateFor, fetchExamEndDates, fetchAdmitIssueDates, dateReached } from './examSettings'
+import { isPhdStudent } from './isPhdStudent'
 
 // Re-Registration — moving a student into their next semester / year.
 // The centre raises the request, and the fee is held from its wallet there and
@@ -40,6 +41,52 @@ export function currentSemOf(student) {
   return total ? Math.min(sem, total) : sem
 }
 
+// Has the student actually reached the term this approved request was for? A
+// student moved back to an earlier term afterwards (a wrong promotion put
+// right) still carries the old approved request; it no longer counts.
+export function reRegDone(student, req) {
+  if (req?.status !== 'Approved') return false
+  const to = parseInt(String(req.to_term || ''), 10) || 0
+  const now = Math.max(parseInt(String(student?.semester_year || ''), 10) || 1, 1)
+  return to > 0 && now >= to
+}
+
+// The semesters the student's current registration covers. One re-registration
+// can take a student through several terms at once (Semester 1 → 4), and each
+// of those semesters still needs its own admit card and result. Everyone else
+// has just the semester they are in.
+export function spanSems(student, req) {
+  const last = currentSemOf(student)
+  if (!reRegDone(student, req)) return [last]
+  const now = parseInt(String(student.semester_year || ''), 10) || 1
+  const from = parseInt(String(req.from_term || ''), 10) || 0
+  const to = parseInt(String(req.to_term || ''), 10) || 0
+  if (to !== now || !from || to - from < 2) return [last]
+  const per = /year/i.test(String(req.to_term)) ? 2 : 1
+  return Array.from({ length: to - from }, (_, i) => Math.min((from + 1 + i) * per, last))
+}
+
+const hasCard = (admitCards, id, sem) => (admitCards?.[id] || []).some(c => Number(c.semester) === sem)
+const isDeclared = (results, id, sem) => {
+  const st = results?.[`${id}__${sem}`]?.status
+  return !!st && st !== 'Pending'
+}
+
+// The semester the Exam Section owes an admit card for: the first one of the
+// registration without a card, else the last.
+export function admitSemOf(student, req, admitCards) {
+  const sems = spanSems(student, req)
+  return sems.find(n => !hasCard(admitCards, student.id, n)) ?? sems[sems.length - 1]
+}
+
+// The semester a result is owed for: the first with a card and no declared
+// result, else the last one that has a card.
+export function resultSemOf(student, req, admitCards, results) {
+  const sems = spanSems(student, req)
+  const carded = sems.filter(n => hasCard(admitCards, student.id, n))
+  return carded.find(n => !isDeclared(results, student.id, n)) ?? carded[carded.length - 1] ?? sems[0]
+}
+
 // Where an enrolled student stands with re-registration:
 //   'pending'  a request is waiting for the Account Dept
 //   'final'    in the last term, nothing left to re-register for
@@ -64,7 +111,7 @@ export function reRegState(student, { reReg, endDates, admitCards, results } = {
   if (nextTerm(student).atEnd) return 'final'
   const end = examEndDateFor(student, endDates)
   if (end && new Date(end) > new Date()) return 'waiting'
-  if (reRegBlocker(student, { admitCards, results })) return 'blocked'
+  if (reRegBlocker(student, { admitCards, results, reReg })) return 'blocked'
   return 'due'
 }
 
@@ -115,16 +162,17 @@ export function courseComplete(student, results) {
 // has not been run or the read failed: the codebase's signal for "nothing to
 // gate on". The gate stands down then rather than freezing every centre out of
 // re-registration over a missing table.
-export function reRegBlocker(student, { admitCards, results } = {}) {
-  const sem = currentSemOf(student)
-  if (admitCards != null && !(admitCards[student.id] || []).some(c => Number(c.semester) === sem)) {
-    return { code: 'admit_card', sem, label: `Semester ${sem} admit card not issued` }
-  }
-  if (results != null) {
+//
+// A student re-registered through several semesters at once has to finish every
+// one of them, not only the last (`reReg`: the latest request per student).
+export function reRegBlocker(student, { admitCards, results, reReg } = {}) {
+  for (const sem of spanSems(student, reReg?.[student.id])) {
+    if (admitCards != null && !hasCard(admitCards, student.id, sem)) {
+      return { code: 'admit_card', sem, label: `Semester ${sem} admit card not issued` }
+    }
     // 'Pending' is the Exam Section's own not-yet-declared marker — the same
     // test it uses to decide whether a semester's result is done.
-    const r = results[`${student.id}__${sem}`]
-    if (!r?.status || r.status === 'Pending') {
+    if (results != null && !isDeclared(results, student.id, sem)) {
       return { code: 'result', sem, label: `Semester ${sem} result not declared` }
     }
   }
@@ -151,49 +199,75 @@ export function nextTerm(student) {
   }
 }
 
-// What the next term costs. The fee tables are cumulative per semester, so the
-// step from term N to N+1 is the difference between their cumulative amounts.
-// A Year-based course covers two semesters per year.
-//
-// Returns { fee, hold, outstanding } — `hold` is the 50% held from the wallet,
-// matching what a new admission holds at forward time, but never more than
-// `outstanding`: what the target term still lacks after everything already
-// collected. The Exam Section can collect a semester's whole fee when issuing
-// its admit card, and a re-registration approved after that must not take the
-// same money again — with everything collected the hold is ₹0 and approving
-// only advances the term.
-export async function reRegistrationFee(student) {
+// The terms this student can be re-registered into: the next one, up to the
+// last of the course. [{ n, label }]
+export function termChoices(student) {
   const t = nextTerm(student)
-  const { sems, sharingPct } = await computeSemesterFeeStatus({
-    programme_id: student.programme_id,
-    session_id: student.session_id,
-    duration: Number(student?.programs?.duration) || 1,
-    fee_collected: student.fee_collected,
-    coupon_discount: student.coupon_discount,
-    course_coupon_discount: student.course_coupon_discount,
-    // The centre owes its share of the term, not the whole term — the same
-    // deduction admission takes. Frozen rate first, the centre's current rate
-    // only when this student predates the freeze.
-    center_id: student.center_id || student.centers?.id,
-    sharing_pct: student.fee_sharing_pct,
-  })
-  const cum = (n) => (n <= 0 ? 0 : (sems.find(s => s.sem === n)?.cumFee ?? 0))
-  const due = (n) => (n <= 0 ? 0 : (sems.find(s => s.sem === n)?.dueFee ?? 0))
-  const perYear = t.unit === 'Year' ? 2 : 1
-  const from = t.current * perYear
-  const to = (t.current + 1) * perYear
-  const fee = Math.max(cum(to) - cum(from), 0)
-  const outstanding = Math.max(due(to) - (Number(student.fee_collected) || 0), 0)
-  const grossOf = (n) => (n <= 0 ? 0 : (sems.find(s => s.sem === n)?.grossFee ?? 0))
+  if (t.atEnd) return []
+  const last = t.total || t.current + 1
+  return Array.from({ length: last - t.current }, (_, i) => ({ n: t.current + 1 + i, label: `${ORD(t.current + 1 + i)} ${t.unit}` }))
+}
+
+// What the fee of a re-registration is worked out from: the course fee of every
+// semester and the Examination Calendar's Admit Card Issue Dates.
+export async function loadReRegBasis(student) {
+  const [fee, issueDates] = await Promise.all([
+    computeSemesterFeeStatus({
+      programme_id: student.programme_id,
+      session_id: student.session_id,
+      duration: Number(student?.programs?.duration) || 1,
+      fee_collected: student.fee_collected,
+      coupon_discount: student.coupon_discount,
+      course_coupon_discount: student.course_coupon_discount,
+      // The centre owes its share of the term, not the whole term — the same
+      // deduction admission takes. Frozen rate first, the centre's current rate
+      // only when this student predates the freeze.
+      center_id: student.center_id || student.centers?.id,
+      sharing_pct: student.fee_sharing_pct,
+    }),
+    fetchAdmitIssueDates(student.session_id),
+  ])
+  return { ...fee, issueDates }
+}
+
+// The semester-wise fee of re-registering `student` up to term `toN`.
+//
+//   Admit Card Issue Date come (today or earlier) → 100% of the semester's fee
+//   not come yet, or no date set                  →  50%; the rest is collected
+//                                                    when that admit card is made
+//
+// What has already been collected is taken off semester by semester, so nothing
+// is charged twice: `already` is the part of the money collected so far that
+// reaches into this semester, once every earlier semester is paid.
+//
+// Pure, so the dialog can show another choice of term without asking again.
+export function planReRegistration(student, basis, toN) {
+  const t = nextTerm(student)
+  const per = t.unit === 'Year' ? 2 : 1
+  const phd = isPhdStudent(student)
+  const target = Math.max(Number(toN) || t.current + 1, t.current + 1)
+  const collected = Math.round(Number(student.fee_collected) || 0)
+  const last = basis?.sems?.length || 0
+  const due = n => (n <= 0 ? 0 : (basis?.sems?.find(x => x.sem === Math.min(n, last))?.dueFee ?? 0))
+  const rows = []
+  for (let sem = t.current * per + 1; sem <= Math.min(target * per, last || target * per); sem++) {
+    const fee = Math.max(due(sem) - due(sem - 1), 0)
+    const already = Math.min(Math.max(collected - due(sem - 1), 0), fee)
+    const issueDate = basis?.issueDates?.[phd ? 100 + Math.ceil(sem / per) : sem] || ''
+    const issued = !!issueDate && dateReached(issueDate)
+    const pay = Math.max((issued ? fee : Math.ceil(fee * 0.5)) - already, 0)
+    rows.push({ sem, fee, already, issueDate, issued, pct: issued ? 100 : 50, pay, remaining: fee - already - pay })
+  }
+  const sum = k => rows.reduce((a, r) => a + r[k], 0)
   return {
-    fee,
-    // What the university charges for the term before the centre's share, so
-    // the modal can show both instead of one figure that looks wrong either way.
-    grossFee: Math.max(grossOf(to) - grossOf(from), 0),
-    sharingPct,
-    hold: Math.min(Math.ceil(fee * 0.5), outstanding),
-    outstanding,
     ...t,
+    rows,
+    toLabel: `${ORD(target)} ${t.unit}`,
+    sharingPct: basis?.sharingPct || 0,
+    // No course fee at all: not entered in Fee Management, or it could not be
+    // read. Never a reason to re-register someone for nothing.
+    noFee: !(basis?.sems || []).some(x => (x.grossFee ?? x.dueFee) > 0),
+    fee: sum('fee'), already: sum('already'), pay: sum('pay'), remaining: sum('remaining'),
   }
 }
 
@@ -276,54 +350,76 @@ async function canHoldAtRequest() {
   return !error
 }
 
-// Centre → request. One open request per student (enforced by a unique index).
-// The amount is re-derived here rather than trusted from the caller: the modal
-// worked it out before the centre typed its remarks, and the Exam Section may
-// have collected some of the term's fee in between.
-export async function requestReRegistration({ student, remarks }) {
-  const t = nextTerm(student)
-  const centerId = student.center_id || student.centers?.id || null
+// The university's function that takes the fee and records the request together.
+const missingFn = (e) => /PGRST202|42883|schema cache/i.test(`${e?.code || ''} ${e?.message || ''}`)
+
+// Centre → request, for one term or several at once. One open request per
+// student (enforced by a unique index).
+//
+// The amount is worked out again here, from the student as they are now, and
+// compared with `quoted` — what the dialog showed: the Exam Section may have
+// collected part of the fee meanwhile, or an issue date may have come. Nobody
+// is charged a figure they did not see.
+export async function requestReRegistration({ student, toN, quoted, remarks }) {
+  const { data: live } = await supabase.from('students')
+    .select('semester_year, fee_collected, coupon_discount, course_coupon_discount, fee_sharing_pct, center_id')
+    .eq('id', student.id).maybeSingle()
+  const st = { ...student, ...(live || {}) }
+  const t = nextTerm(st)
+  const centerId = st.center_id || student.centers?.id || null
 
   // The buttons that open the modal are gated already, but this is where the
   // money moves — re-check here rather than trust the screen it was raised
   // from, since a stale list is enough to take a fee for a term the student
   // has not finished.
-  const [admitCards, results, endDates] = await Promise.all([
-    admitCardsForMany([student.id]),
-    fetchDeclaredSemesters([student.id]),
-    fetchExamEndDates([student.session_id]),
+  const [admitCards, results, endDates, reReg, basis] = await Promise.all([
+    admitCardsForMany([st.id]),
+    fetchDeclaredSemesters([st.id]),
+    fetchExamEndDates([st.session_id]),
+    fetchReRegistrations([st.id]),
+    loadReRegBasis(st),
   ])
-  const end = examEndDateFor(student, endDates)
+  const end = examEndDateFor(st, endDates)
   if (end && new Date(end) > new Date()) {
     return { error: { message: `The ${t.currentLabel} exams are not over yet. A student can be re-registered only after the term's exams end and its result is declared.` } }
   }
-  const blocked = reRegBlocker(student, { admitCards, results })
+  const blocked = reRegBlocker(st, { admitCards, results, reReg })
   if (blocked) {
     return { error: { message: `${blocked.label}. A student can be re-registered only after the Exam Section has issued the current semester's admit card and declared its result.` } }
   }
-  const { hold } = await reRegistrationFee(student)
-  const charge = Math.max(Math.round(Number(hold) || 0), 0)
-  const holding = charge > 0 && centerId && (await canHoldAtRequest())
-
-  if (holding) {
-    const { error } = await moveWallet(centerId, charge)
-    if (error) return { error }
+  const plan = planReRegistration(st, basis, toN)
+  if (plan.noFee) return { error: { message: 'The course fee of this program is not set in Fee Management, or it could not be read.' } }
+  if (quoted != null && Number(quoted) !== plan.pay) {
+    return { error: { message: `The fee has changed since this was opened: ₹${plan.pay.toLocaleString('en-IN')} now. Close and open it again.` } }
   }
 
+  const { error: rpcErr } = await supabase.rpc('re_registration_request', {
+    p_student: st.id, p_from: t.currentLabel, p_to: plan.toLabel, p_amount: plan.pay,
+    p_collected: Number(st.fee_collected) || 0, p_remarks: remarks || null,
+  })
+  if (!rpcErr) return { held: plan.pay }
+  if (!missingFn(rpcErr)) return { error: rpcErr }
+
+  // add_multi_semester_re_registration.sql not run yet — the earlier way.
+  const holding = plan.pay > 0 && centerId && (await canHoldAtRequest())
+  if (holding) {
+    const { error } = await moveWallet(centerId, plan.pay)
+    if (error) return { error }
+  }
   const { error } = await supabase.from('re_registrations').insert({
-    student_id: student.id,
+    student_id: st.id,
     center_id: centerId,
-    session_id: student.session_id || null,
+    session_id: st.session_id || null,
     from_term: t.currentLabel,
-    to_term: t.nextLabel,
-    fee_amount: charge,
+    to_term: plan.toLabel,
+    fee_amount: plan.pay,
     remarks: remarks || null,
     ...(holding ? { held_at: new Date().toISOString() } : {}),
   })
   // The money is out but the request never landed — put it back, or the centre
   // is short with nothing on record to explain it.
-  if (error && holding) await moveWallet(centerId, -charge)
-  return { error, held: holding ? charge : 0 }
+  if (error && holding) await moveWallet(centerId, -plan.pay)
+  return { error, held: holding ? plan.pay : 0 }
 }
 
 // Admin → approve. Credits the held fee to the student, advances the term and

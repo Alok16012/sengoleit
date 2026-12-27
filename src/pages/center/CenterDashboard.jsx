@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../context/AuthContext'
-import { Users, CheckCircle, Clock, Wallet, UserPlus, Truck, FileCheck, UserCheck, Lock, RefreshCw, GraduationCap } from 'lucide-react'
+import { Users, CheckCircle, Clock, Wallet, UserPlus, Truck, FileCheck, UserCheck, Lock, RefreshCw, GraduationCap, FileBadge } from 'lucide-react'
+import CenterStudentAction from '../../components/CenterStudentAction'
 
 const QUICK_ACTIONS = [
   { label: 'Student Entry', icon: UserPlus, color: 'bg-emerald-500', hover: 'hover:bg-emerald-600', to: '/center/students/new' },
@@ -13,6 +14,8 @@ const QUICK_ACTIONS = [
   { label: 'Payment Deposit Entry', icon: Wallet, color: 'bg-[#933d18]', hover: 'hover:bg-[#7a3213]', to: '/center/balance' },
   { label: 'Courier Entry', icon: Truck, color: 'bg-teal-600', hover: 'hover:bg-teal-700', to: '/center/courier' },
   { label: 'Student Answersheet', icon: FileCheck, color: 'bg-amber-500', hover: 'hover:bg-amber-600', to: '/center/answersheet' },
+  // Certificates of a finished course: opens the student list here.
+  { label: 'Apply Now', icon: FileBadge, color: 'bg-purple-600', hover: 'hover:bg-purple-700', open: 'apply' },
   { label: 'Supplementary Student', icon: UserCheck, color: 'bg-indigo-500', hover: 'hover:bg-indigo-600', to: '/center/supplementary' },
 ]
 
@@ -47,6 +50,7 @@ export default function CenterDashboard() {
   const navigate = useNavigate()
   const [center, setCenter] = useState(null)
   const [stats, setStats] = useState({})
+  const [action, setAction] = useState(null)
 
   useEffect(() => {
     if (!user) return
@@ -123,10 +127,10 @@ export default function CenterDashboard() {
 
       {/* Quick Action Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-3 gap-4 mb-8">
-        {QUICK_ACTIONS.map(({ label, icon: Icon, color, hover, to }) => (
+        {QUICK_ACTIONS.map(({ label, icon: Icon, color, hover, to, open }) => (
           <button
-            key={to}
-            onClick={() => navigate(to)}
+            key={label}
+            onClick={() => (open ? setAction(open) : navigate(to))}
             className={`${color} ${hover} text-white rounded-2xl p-5 flex items-center justify-between shadow-sm transition-all active:scale-[0.98] text-left`}
           >
             <span className="text-sm font-bold leading-snug max-w-[120px]">{label}</span>
@@ -134,6 +138,8 @@ export default function CenterDashboard() {
           </button>
         ))}
       </div>
+
+      {action && center && <CenterStudentAction kind={action} centerId={center.id} onClose={() => setAction(null)} />}
 
       {/* Stats */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">

@@ -124,12 +124,25 @@ export async function fetchExamEndDates(sessionIds) {
   return map
 }
 
+// Admit Card Issue Date of every semester of a session, keyed by the calendar's
+// own semester number (Ph.D years at 100+). {} when it cannot be read — a
+// semester with no date counts as not issued yet.
+export async function fetchAdmitIssueDates(sessionId) {
+  if (!sessionId) return {}
+  const { data, error } = await supabase.from('exam_calendar')
+    .select('semester, admit_card_issued_on').eq('session_id', sessionId)
+  if (error) return {}
+  return Object.fromEntries((data || []).filter(r => r.admit_card_issued_on)
+    .map(r => [r.semester, String(r.admit_card_issued_on).slice(0, 10)]))
+}
+
 // The exam end date for the term a student is currently in, or null when the
 // calendar has none. Ph.D terms are years, stored at the 100+ offset.
-export function examEndDateFor(student, endDates) {
+// `termNo` asks for another term than the one they are in.
+export function examEndDateFor(student, endDates, termNo) {
   const sid = student?.session_id
   if (!sid || !endDates) return null
-  const term = Math.max(parseInt(String(student.semester_year || ''), 10) || 1, 1)
+  const term = termNo || Math.max(parseInt(String(student.semester_year || ''), 10) || 1, 1)
   const progName = student?.programs?.program_name || ''
   const isPhd = /ph\.?\s*d|doctor of philosophy|doctoral/i.test(progName)
   return endDates[`${sid}:${isPhd ? 100 + term : term}`] || null

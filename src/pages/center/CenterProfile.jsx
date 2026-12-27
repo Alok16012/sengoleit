@@ -3,7 +3,9 @@ import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../context/AuthContext'
 import { formatDate } from '../../utils/formatDate'
 import Badge from '../../components/ui/Badge'
-import { Building2, User, MapPin, Briefcase, Landmark, GraduationCap, Wallet } from 'lucide-react'
+import Button from '../../components/ui/Button'
+import CenterStudentAction from '../../components/CenterStudentAction'
+import { Building2, User, MapPin, Briefcase, Landmark, GraduationCap, Wallet, FileUp } from 'lucide-react'
 
 const SELECT =
   '*, states!state_id(state_name), districts!district_id(district_name), countries!country_id(country_name), ' +
@@ -81,6 +83,7 @@ export default function CenterProfile() {
   const { user } = useAuth()
   const [center, setCenter] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [docs, setDocs] = useState(false)   // Pending Documents window
 
   useEffect(() => {
     if (!user) return
@@ -119,8 +122,11 @@ export default function CenterProfile() {
               <Badge status={center.status?.toLowerCase()}>{center.status || 'Inactive'}</Badge>
             </div>
           </div>
+          <Button onClick={() => setDocs(true)}><FileUp size={15} /> Pending Documents</Button>
         </div>
       </div>
+
+      {docs && <CenterStudentAction kind="docs" centerId={center.id} onClose={() => setDocs(false)} />}
 
       {/* Detail sections */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

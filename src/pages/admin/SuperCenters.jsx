@@ -65,6 +65,19 @@ export default function SuperCenters() {
     fetchData()
   }
 
+  // Student Entry: on, and this super center may add students from its own
+  // login. Needs add_super_center_student_entry.sql.
+  async function toggleStudentEntry(c) {
+    const { data: saved, error } = await supabase.from('centers').update({ student_entry: !c.student_entry }).eq('id', c.id).select('id, student_entry')
+    if (error || !saved?.length) {
+      alert(/student_entry/.test(error?.message || '') && /column|schema cache/i.test(error.message)
+        ? 'Student Entry needs a database update — run add_super_center_student_entry.sql in Supabase → SQL Editor.'
+        : 'Could not change Student Entry: ' + (error?.message || 'your login may not change this.'))
+      return
+    }
+    setData(prev => prev.map(r => (r.id === c.id ? { ...r, student_entry: saved[0].student_entry } : r)))
+  }
+
   async function updateCenterField(id, field, value) {
     setSavingField(prev => ({ ...prev, [`${field}-${id}`]: true }))
     const { error } = await supabase.from('centers').update({ [field]: value }).eq('id', id)
@@ -220,6 +233,7 @@ export default function SuperCenters() {
               pdfValue: c => `₹${Number(c.virtual_balance || 0).toLocaleString('en-IN')}` },
             { header: 'Approval', value: c => c.approval_status || 'Pending' },
             { header: 'Status', value: c => c.status || 'Pending' },
+            { header: 'Student Entry', value: c => (c.student_entry ? 'On' : 'Off') },
           ]} />
       </PageHeader>
 
@@ -241,6 +255,7 @@ export default function SuperCenters() {
               <Th>Approval</Th>
               <Th>Status</Th>
               <Th>Activate/Deactivate</Th>
+              <Th>Student Entry</Th>
               <Th>Fee Sharing</Th>
               {/* No Commission column here. A rate is always a PAIR — this super
                   centre earns X% on THAT centre — so it cannot be one number on
@@ -253,7 +268,7 @@ export default function SuperCenters() {
           </Thead>
           <Tbody>
             {filtered.length === 0 ? (
-              <Tr><Td colSpan={14} className="text-center text-gray-400 py-12">No super centers found</Td></Tr>
+              <Tr><Td colSpan={15} className="text-center text-gray-400 py-12">No super centers found</Td></Tr>
             ) : filtered.map((c, i) => (
               <Tr key={c.id}>
                 <Td className="text-gray-400 text-xs w-10">{i + 1}</Td>
@@ -340,6 +355,16 @@ export default function SuperCenters() {
                   ) : (
                     <span className="text-gray-300 text-xs">—</span>
                   )}
+                </Td>
+                <Td>
+                  {c.approval_status === 'approved' ? (
+                    <button onClick={() => toggleStudentEntry(c)} disabled={!may('super_centers.status')}
+                      title={c.student_entry ? 'This super center can add students. Click to stop it.' : 'Let this super center add students from its own login'}
+                      className={`flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-xl transition-all ${
+                        c.student_entry ? 'bg-red-50 text-red-600 enabled:hover:bg-red-100' : 'bg-emerald-50 text-emerald-600 enabled:hover:bg-emerald-100'}`}>
+                      {c.student_entry ? <><ToggleRight size={14} /> Deactivate</> : <><ToggleLeft size={14} /> Activate</>}
+                    </button>
+                  ) : <span className="text-gray-300 text-xs">—</span>}
                 </Td>
                 <Td>
                   {/* `!== undefined`, not truthiness: the column defaults to 0,

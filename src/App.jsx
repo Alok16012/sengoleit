@@ -76,6 +76,7 @@ import StudentProfile from './pages/student/StudentProfile'
 import StudentFees from './pages/student/StudentFees'
 import StudentPayFees from './pages/student/StudentPayFees'
 import StudentResults from './pages/student/StudentResults'
+import StudentApplyNow from './pages/student/StudentApplyNow'
 import StudentAdmissionForm from './pages/student/StudentAdmissionForm'
 import StudentSettings from './pages/student/StudentSettings'
 import StudentOfferLetter from './pages/student/StudentOfferLetter'
@@ -130,6 +131,7 @@ export default function App() {
             <Route path="/student/fees" element={<StudentFees />} />
             <Route path="/student/pay" element={<StudentPayFees />} />
             <Route path="/student/results" element={<StudentResults />} />
+            <Route path="/student/apply-now" element={<StudentApplyNow />} />
             <Route path="/student/admission-form" element={<StudentAdmissionForm />} />
             <Route path="/student/registration-slip" element={<StudentRegistrationSlip />} />
             <Route path="/student/hall-ticket" element={<StudentHallTicket />} />

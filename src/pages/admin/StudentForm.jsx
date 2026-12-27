@@ -732,6 +732,15 @@ export default function StudentForm({ viewOnly = false }) {
               // missing column cannot stop a centre filling its own id in.
               supabase.from('centers').select('entry_types, adm_sessions').eq('id', cd.id).maybeSingle()
                 .then(({ data: l }) => setMyLimits(l))
+              // Super Centers → Student Entry switched off: no new students.
+              if (role === 'super_center') {
+                supabase.from('centers').select('student_entry').eq('id', cd.id).maybeSingle()
+                  .then(({ data: e }) => {
+                    if (e?.student_entry !== false) return
+                    alert('Student Entry is not active for your super center. Please contact the university.')
+                    navigate(backPath)
+                  })
+              }
             }
           })
       }

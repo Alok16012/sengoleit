@@ -149,6 +149,7 @@ const studentNavGroups = [
 export default function Sidebar() {
   const { profile, user, can } = useAuth()
   const [centerName, setCenterName] = useState('')
+  const [studentEntry, setStudentEntry] = useState(false)   // super center: switched on by the university
 
   const role = profile?.role || user?.user_metadata?.role || 'admin'
   const [collapsed, setCollapsed] = useState({})
@@ -158,8 +159,8 @@ export default function Sidebar() {
 
   useEffect(() => {
     if ((role === 'super_center' || role === 'center') && user?.email) {
-      supabase.from('centers').select('center_name').eq('email', user.email).single()
-        .then(({ data }) => { if (data) setCenterName(data.center_name) })
+      supabase.from('centers').select('*').eq('email', user.email).single()
+        .then(({ data }) => { if (data) { setCenterName(data.center_name); setStudentEntry(!!data.student_entry) } })
     }
   }, [role, user?.email])
 
@@ -174,7 +175,8 @@ export default function Sidebar() {
     role === 'staff' ? [{ items: adminLinks
       .map(l => (l.children ? { ...l, children: l.children.filter(staffMayOpen) } : l))
       .filter(l => (l.children ? l.children.length > 0 : staffMayOpen(l))) }] :
-    role === 'super_center' ? superCenterNavGroups :
+    role === 'super_center' ? superCenterNavGroups.map(g => (g.group === 'Entry' && studentEntry
+      ? { ...g, items: [{ to: '/super-center/students/new', icon: UserPlus, label: 'Student Entry', end: true }, ...g.items] } : g)) :
     role === 'center' ? centerNavGroups :
     role === 'master_center' ? masterNavGroups :
     role === 'document_dept' ? docDeptNavGroups :

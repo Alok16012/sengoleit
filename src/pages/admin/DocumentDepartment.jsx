@@ -16,6 +16,7 @@ import { docUrls, openDocUrl } from '../../utils/studentDocs'
 import { formatDate } from '../../utils/formatDate'
 import { isPhdStudent } from '../../utils/isPhdStudent'
 import { findFreeNumber, countIssued } from '../../utils/uniqueNumbers'
+import PendingDocuments from './PendingDocuments'
 
 const STATUS_FILTERS = ['Pending', 'Hold', 'Approved', 'Rejected']
 const CENTER_STATUS_FILTERS = ['Pending', 'Hold', 'Forwarded', 'Approved', 'Rejected']
@@ -23,6 +24,8 @@ const MAIN_TABS = [
   { key: 'students', label: 'Student Applications' },
   { key: 'centers', label: 'Center Applications' },
   { key: 'super_centers', label: 'Super Center Applications' },
+  // Papers sent in after admission (Pending Documents), scan and hard copy.
+  { key: 'pending_docs', label: 'Pending Documents' },
 ]
 
 // Map a center's approval_status to one of the CENTER_STATUS_FILTERS buckets.
@@ -325,6 +328,11 @@ export default function DocumentDepartment() {
   const mainTabs = MAIN_TABS.filter(t => !mainTabsChosen || tabTicked(t.key))
   const [mainTab, setMainTab] = useState(() => mainTabs[0]?.key || 'students')
   const [search, setSearch] = useState('')   // the open section's search box
+  const [pendingDocs, setPendingDocs] = useState(0)   // papers sent in, not yet received
+  useEffect(() => {
+    supabase.from('pending_document_submissions').select('id', { count: 'exact', head: true }).eq('status', 'Pending')
+      .then(({ count }) => setPendingDocs(count || 0))
+  }, [])
   const [students, setStudents] = useState([])
   const [loading, setLoading] = useState(true)
   const [statusFilter, setStatusFilter] = useState(() => studentTabs[0] || 'Pending')
@@ -657,12 +665,17 @@ export default function DocumentDepartment() {
             {t.key === 'centers' && pendingCenterCount > 0 && (
               <span className="ml-2 bg-amber-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full">{pendingCenterCount}</span>
             )}
+            {t.key === 'pending_docs' && pendingDocs > 0 && (
+              <span className="ml-2 bg-amber-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full">{pendingDocs}</span>
+            )}
             {t.key === 'super_centers' && pendingSuperCenterCount > 0 && (
               <span className="ml-2 bg-amber-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full">{pendingSuperCenterCount}</span>
             )}
           </button>
         ))}
       </div>
+
+      {mainTab === 'pending_docs' && <PendingDocuments onCount={setPendingDocs} />}
 
       {/* Center / Super Center Applications Tab (same UI, filtered by type) */}
       {(mainTab === 'centers' || mainTab === 'super_centers') && (

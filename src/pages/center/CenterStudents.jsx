@@ -266,7 +266,7 @@ export default function CenterStudents() {
                           Re-Reg pending
                         </span>
                       ) : nextTerm(s).atEnd ? null : (() => {
-                        const blocked = reRegBlocker(s, { admitCards, results })
+                        const blocked = reRegBlocker(s, { admitCards, results, reReg })
                         return blocked ? (
                           <span
                             className="text-[10px] font-bold text-gray-500 bg-gray-100 px-2 py-1 rounded whitespace-nowrap"

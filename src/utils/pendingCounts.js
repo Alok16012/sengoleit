@@ -28,8 +28,10 @@ export async function fetchPendingCounts(paths) {
       count(head('students').eq('status', 'Pending').not('forwarded_at', 'is', null)),
       // Centre / super centre applications not yet verified.
       count(head('centers').or('approval_status.is.null,approval_status.eq.pending')),
-    ]).then(([students, centers]) => put('/admin/document-department', [
-      ['Students to verify', students], ['Centers to verify', centers],
+      // Papers sent in after admission, not yet received.
+      count(head('pending_document_submissions').eq('status', 'Pending')),
+    ]).then(([students, centers, docs]) => put('/admin/document-department', [
+      ['Students to verify', students], ['Centers to verify', centers], ['Pending documents', docs],
     ])))
   }
 
@@ -40,11 +42,10 @@ export async function fetchPendingCounts(paths) {
       count(head('centers').eq('approval_status', 'doc_verified')),
       count(head('recharge_requests').eq('status', 'pending')),
       count(head('re_registrations').eq('status', 'Pending')),
-      supabase.from('center_applications').select('status').then(({ data, error }) =>
-        error ? 0 : (data || []).filter(a => !/^(approved|rejected)$/i.test(a.status || '')).length),
-    ]).then(([students, centers, recharges, reRegs, apps]) => put('/admin/account-department', [
+      count(head('certificate_applications').eq('status', 'Pending')),
+    ]).then(([students, centers, recharges, reRegs, certs]) => put('/admin/account-department', [
       ['Students to approve', students], ['Centers to approve', centers],
-      ['Recharges to verify', recharges], ['Re-registrations', reRegs], ['Center applications', apps],
+      ['Recharges to verify', recharges], ['Re-registrations', reRegs], ['Certificates to verify', certs],
     ])))
   }
 

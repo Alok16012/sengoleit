@@ -1620,7 +1620,10 @@ function certHeadRow(s, rightLabel, rightValue) {
         <td style="font-size:11px;font-weight:700;text-align:center;padding:6px 8px;">${v(rightValue)}</td>
       </tr>
     </table>
-    <div style="font-size:10px;color:#444;padding:10px 34px 0;font-style:italic;">Programme: <b>${v(prog)}</b></div>`
+    <div style="font-size:10px;color:#444;padding:10px 34px 0;font-style:italic;display:flex;justify-content:space-between;gap:16px;">
+      <span>Student Name: <b>${v(s.student_name)}</b></span>${s.fathers_name ? `<span>Father's Name: <b>${v(s.fathers_name)}</b></span>` : ''}
+    </div>
+    <div style="font-size:10px;color:#444;padding:5px 34px 0;font-style:italic;">Programme: <b>${v(prog)}</b></div>`
 }
 
 // ---- Provisional, Migration and Degree — on certificate stationery -------
@@ -1848,7 +1851,7 @@ export function generateConsolidatedMarksheet(s, sems = [], opts = {}) {
       <td style="text-align:center;">${t ? o : '—'}</td>
       <td style="text-align:center;">${t || '—'}</td>
       <td style="text-align:center;">${t ? p.toFixed(2) + '%' : '—'}</td>
-      <td style="text-align:center;">${t ? gradeFor(p) : '—'}</td>
+      <td style="text-align:center;">${t ? gradeFor(p).letter : '—'}</td>
       <td style="text-align:center;font-weight:700;color:${String(r.status).toLowerCase() === 'fail' ? '#b91c1c' : '#047857'};">${v(r.status || '—')}</td>
     </tr>`
   }).join('')
@@ -1877,7 +1880,7 @@ export function generateConsolidatedMarksheet(s, sems = [], opts = {}) {
             <td style="padding:7px;text-align:center;">${totObt || '—'}</td>
             <td style="padding:7px;text-align:center;">${totMax || '—'}</td>
             <td style="padding:7px;text-align:center;">${totMax ? pct.toFixed(2) + '%' : '—'}</td>
-            <td style="padding:7px;text-align:center;">${totMax ? gradeFor(pct) : '—'}</td>
+            <td style="padding:7px;text-align:center;">${totMax ? gradeFor(pct).letter : '—'}</td>
             <td style="padding:7px;text-align:center;color:${failed ? '#b91c1c' : '#047857'};">${failed ? 'FAIL' : (totMax ? 'PASS' : '—')}</td>
           </tr>
         </tfoot>
@@ -1892,10 +1895,10 @@ export function generateConsolidatedMarksheet(s, sems = [], opts = {}) {
       </p>
     </div>`
   openWindow(certificateShell({
-    title: 'Consolidated Marksheet',
+    title: opts.title || 'Consolidated Marksheet',
     body,
     width: 820,
-  }), 'Consolidated Marksheet')
+  }), opts.title || 'Consolidated Marksheet')
 }
 
 /* ───────────────────────────────────────────────────

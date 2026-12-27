@@ -6,7 +6,7 @@ import { useIdleLogout } from '../../utils/useIdleLogout'
 import { fetchStudentSelf } from '../../utils/studentSelf'
 import { supabase } from '../../lib/supabase'
 import { isPhdProgram } from '../../utils/generateStudentCards'
-import { LayoutDashboard, User, IndianRupee, GraduationCap, LogOut, Bell, ClipboardList, Receipt, CreditCard, MonitorPlay, BookMarked, BookOpenCheck, Settings, Menu, FileCheck2, ShieldCheck, Ticket } from 'lucide-react'
+import { LayoutDashboard, User, IndianRupee, GraduationCap, LogOut, Bell, ClipboardList, Receipt, CreditCard, MonitorPlay, BookMarked, BookOpenCheck, Settings, Menu, FileCheck2, ShieldCheck, Ticket, FileBadge } from 'lucide-react'
 
 const baseNavItems = [
   { to: '/student/dashboard',        icon: LayoutDashboard, label: 'Dashboard' },
@@ -21,6 +21,7 @@ const baseNavItems = [
   // for when it comes back; its route redirects to the dashboard for now.)
   { to: '/student/results',          icon: GraduationCap,   label: 'Results' },
   { to: '/student/pay',              icon: IndianRupee,     label: 'Pay Fees' },
+  { to: '/student/apply-now',        icon: FileBadge,       label: 'Apply Now' },
   // Online Exam is an unbuilt "Coming Soon" shell — hidden from the menu
   // until it exists (its route remains for when it's ready).
   { to: '/student/syllabus',         icon: BookMarked,      label: 'Syllabus' },

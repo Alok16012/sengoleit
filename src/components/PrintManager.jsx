@@ -10,6 +10,7 @@ import {
 } from '../utils/printDocs'
 import { openPrintJobWindow, fillPrintJob, printConsolidated } from '../utils/printJob'
 import { useAuth } from '../context/AuthContext'
+import CertificatePrints from './CertificatePrints'
 
 // The Exam Section's Print tab: every student with a result sent to Print,
 // document by document.
@@ -29,6 +30,8 @@ const TABS = [
   { key: 'pending',   label: 'Pending',           on: 'bg-amber-500 text-white',   off: 'bg-amber-50 text-amber-700' },
   { key: 'partial',   label: 'Partially Printed', on: 'bg-blue-500 text-white',    off: 'bg-blue-50 text-blue-700' },
   { key: 'completed', label: 'Completed',         on: 'bg-emerald-500 text-white', off: 'bg-emerald-50 text-emerald-700' },
+  // Certificates applied for (Apply Now) whose payment the Account Dept verified.
+  { key: 'other',     label: 'Other',             on: 'bg-purple-600 text-white',  off: 'bg-purple-50 text-purple-700' },
 ]
 // The document types a bulk print can be narrowed to — e.g. only the
 // Provisional for every selected student.
@@ -129,6 +132,12 @@ export default function PrintManager({ students, results, setResults, filterActi
   }
   const [notice, setNotice] = useState(null)         // { tone, text }
   const [consolidating, setConsolidating] = useState(null)
+  // Applied-for certificates still to print, for the Other tab's badge.
+  const [otherCount, setOtherCount] = useState(0)
+  useEffect(() => {
+    supabase.from('certificate_applications').select('id', { count: 'exact', head: true }).eq('status', 'Approved').eq('print_count', 0)
+      .then(({ count }) => setOtherCount(count || 0))
+  }, [])
 
   async function loadRecords() {
     const all = []
@@ -437,10 +446,10 @@ export default function PrintManager({ students, results, setResults, filterActi
           <button key={t.key} onClick={() => switchTab(t.key)}
             className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-colors ${tab === t.key ? t.on : t.off}`}>
             {t.label}
-            <span className={`text-xs px-1.5 py-0.5 rounded-full ${tab === t.key ? 'bg-white/25' : 'bg-white/70'}`}>{counts[t.key]}</span>
+            <span className={`text-xs px-1.5 py-0.5 rounded-full ${tab === t.key ? 'bg-white/25' : 'bg-white/70'}`}>{t.key === 'other' ? otherCount : counts[t.key]}</span>
           </button>
         ))}
-        <div className="flex gap-2 ml-auto">
+        {tab !== 'other' && <div className="flex gap-2 ml-auto">
           <Button size="sm" variant="outline" disabled={!list.length}
             onClick={() => exportCsv(`print-${tab}`, EXPORT_COLUMNS, list)}>
             <FileSpreadsheet size={14} /> Export Excel
@@ -449,8 +458,11 @@ export default function PrintManager({ students, results, setResults, filterActi
             onClick={() => exportPdf('Print List', EXPORT_COLUMNS, list, [`Print · ${tabLabel}`, ...(exportMeta ? exportMeta() : [])])}>
             <FileText size={14} /> Export PDF
           </Button>
-        </div>
+        </div>}
       </div>
+
+      {/* A print recorded there also counts on the documents here. */}
+      {tab === 'other' ? <CertificatePrints onCount={setOtherCount} onPrinted={loadRecords} /> : <>
 
       {mode === 'missing' && (
         <p className="mb-4 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-4 py-2.5">
@@ -638,6 +650,7 @@ export default function PrintManager({ students, results, setResults, filterActi
           })}
         </Tbody>
       </Table>
+      </>}
 
       {/* ── Preview: the documents a job will carry ───────────────────────── */}
       {preview && (
