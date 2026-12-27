@@ -1680,7 +1680,7 @@ export default function StudentForm({ viewOnly = false }) {
       // collection. Best-effort: if the migration (add_student_coupon_discount.sql)
       // hasn't run, the unknown-column error is ignored and the insert above still stands.
       if (!isEdit && saved?.id) {
-        await supabase.from('students')
+        const { error: discErr } = await supabase.from('students')
           .update({
             coupon_discount: (coupon.applied && !couponReserveFailed) ? (coupon.discount || 0) : null,
             coupon_code: (coupon.applied && !couponReserveFailed) ? coupon.code.trim().toUpperCase() : null,
@@ -1689,6 +1689,7 @@ export default function StudentForm({ viewOnly = false }) {
             course_coupon_program_id: (courseCoupon.applied && !courseCouponReserveFailed) ? payload.programme_id : null,
           })
           .eq('id', saved.id)
+        if (discErr && (coupon.applied || courseCoupon.applied)) alert('The student is saved, but the coupon discount could not be added:\n\n' + discErr.message)
       }
       if (couponReserveFailed) {
         alert('This coupon could not be claimed — it may have been used by another student submitted moments ago, or switched off. The student has been saved WITHOUT the discount, so the full fee will be held at forward.')

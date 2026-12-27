@@ -329,44 +329,8 @@ END $$;
 -- and the server-to-server webhook can both fire without paying twice.
 -- Returns false when the txn id belongs to something else (e.g. an approval
 -- code), which is how the caller tells the two flows apart.
-CREATE OR REPLACE FUNCTION student_payment_confirm(p_txn text)
-RETURNS boolean
-LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public AS $$
-DECLARE
-  i        student_payment_intents%ROWTYPE;
-  s        students%ROWTYPE;
-  is_year  boolean;
-  cur      int;
-  inserted int;
-BEGIN
-  SELECT * INTO i FROM student_payment_intents WHERE txn_id = btrim(COALESCE(p_txn, ''));
-  IF i.txn_id IS NULL THEN RETURN false; END IF;
+-- student_payment_confirm() is in secure_student_online_payment.sql: run that after this file.
 
-  INSERT INTO student_online_payments (student_id, kind, amount, txn_id)
-  VALUES (i.student_id, i.kind, i.amount, i.txn_id)
-  ON CONFLICT (txn_id) DO NOTHING;
-  GET DIAGNOSTICS inserted = ROW_COUNT;
-  IF inserted = 0 THEN
-    RETURN true;   -- already recorded: still "ours", but do not credit twice
-  END IF;
-
-  UPDATE students SET fee_collected = COALESCE(fee_collected, 0) + i.amount
-  WHERE id = i.student_id;
-
-  IF i.kind = 're_registration' THEN
-    SELECT * INTO s FROM students WHERE id = i.student_id;
-    is_year := COALESCE(s.semester_year, '') ~* 'year';
-    cur := GREATEST(COALESCE(NULLIF(regexp_replace(COALESCE(s.semester_year,''), '\D', '', 'g'), '')::int, 1), 1);
-    INSERT INTO re_registrations (student_id, center_id, session_id, from_term, to_term, fee_amount, status, remarks)
-    SELECT s.id, s.center_id, s.session_id, s.semester_year,
-      ordinal(cur + 1) || CASE WHEN is_year THEN ' Year' ELSE ' Semester' END,
-      i.amount, 'Pending', 'Paid online by the student · ' || i.txn_id
-    WHERE NOT EXISTS (SELECT 1 FROM re_registrations r
-                      WHERE r.student_id = s.id AND r.status = 'Pending');
-  END IF;
-
-  RETURN true;
-END $$;
 
 -- ------------------------------------------------------------
 -- Grants: the website is anon. Nothing else about the tables changes.
@@ -376,13 +340,11 @@ REVOKE ALL ON FUNCTION approval_code_lookup(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION approval_code_mark_paid(text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION student_fee_lookup(text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION student_payment_intent(text, text, text, numeric, text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION student_payment_confirm(text) FROM PUBLIC;
 
 GRANT EXECUTE ON FUNCTION approval_code_lookup(text) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION approval_code_mark_paid(text, text) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION student_fee_lookup(text, text) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION student_payment_intent(text, text, text, numeric, text) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION student_payment_confirm(text) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION course_fee_upto(uuid, uuid, int) TO authenticated;
 
 SELECT 'website public API ready' AS result;

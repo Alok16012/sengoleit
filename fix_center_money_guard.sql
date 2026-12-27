@@ -91,6 +91,30 @@ CREATE TRIGGER trg_guard_center_office_fields BEFORE INSERT OR UPDATE ON centers
 -- 3) What the office sets on a student ---------------------------------------
 -- fee_held is money taken from the wallet, and rejecting a student pays it back:
 -- a center that could write it could mint a balance.
+-- A discount on a student must come from a real coupon: of this center, of that
+-- kind (and course), already reserved, worth at least that much, and not on
+-- another student.
+CREATE OR REPLACE FUNCTION student_coupon_ok(
+  p_student uuid, p_center uuid, p_type text, p_code text, p_amount numeric, p_programme uuid)
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT COALESCE(btrim(p_code), '') <> ''
+    AND EXISTS (
+      SELECT 1 FROM coupons c
+      WHERE upper(COALESCE(c.coupon_code, left(c.id::text, 8))) = upper(btrim(p_code))
+        AND COALESCE(c.coupon_type, 'discount') = p_type
+        AND c.center_id = p_center
+        AND COALESCE(c.is_used, false)
+        AND COALESCE(c.face_value, 0) >= p_amount
+        AND (p_type <> 'course' OR c.program_id IS NULL OR c.program_id = p_programme))
+    AND NOT EXISTS (
+      SELECT 1 FROM students s
+      WHERE s.id <> p_student
+        AND upper(btrim(p_code)) = upper(btrim(CASE WHEN p_type = 'course' THEN s.course_coupon_code ELSE s.coupon_code END)))
+$$;
+REVOKE ALL ON FUNCTION student_coupon_ok(uuid, uuid, text, text, numeric, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION student_coupon_ok(uuid, uuid, text, text, numeric, uuid) TO authenticated;
+
 CREATE OR REPLACE FUNCTION guard_student_office_fields() RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER SET search_path = public AS $$
 DECLARE rate numeric;
@@ -108,6 +132,12 @@ BEGIN
     NEW.exam_forwarded_at   := NULL;
     NEW.enrollment_no       := NULL;
     NEW.registration_no     := NULL;
+    -- The form adds the coupon after the entry is saved, once it is reserved.
+    NEW.coupon_discount        := NULL;
+    NEW.coupon_code            := NULL;
+    NEW.course_coupon_discount := NULL;
+    NEW.course_coupon_code     := NULL;
+    NEW.course_coupon_program_id := NULL;
     -- The form freezes the center's sharing rate on the admission; never more
     -- than the center really has.
     IF NEW.fee_sharing_pct IS NOT NULL THEN
@@ -126,6 +156,36 @@ BEGIN
   NEW.exam_forwarded_at   := OLD.exam_forwarded_at;
   NEW.enrollment_no       := OLD.enrollment_no;
   NEW.registration_no     := OLD.registration_no;
+  -- A coupon that is on the student stays: taking it off would let the same
+  -- coupon be put on the next one. The office changes it with its own functions.
+  IF COALESCE(OLD.coupon_discount, 0) <> 0 THEN
+    NEW.coupon_discount := OLD.coupon_discount;
+    NEW.coupon_code     := OLD.coupon_code;
+  ELSIF COALESCE(NEW.coupon_discount, 0) <> 0 THEN
+    NEW.coupon_code := upper(btrim(NEW.coupon_code));
+    PERFORM pg_advisory_xact_lock(hashtext('student_coupon:' || COALESCE(NEW.coupon_code, '')));
+    IF NEW.coupon_discount < 0
+       OR NOT student_coupon_ok(NEW.id, NEW.center_id, 'discount', NEW.coupon_code, NEW.coupon_discount, NEW.programme_id) THEN
+      RAISE EXCEPTION 'This coupon discount does not match a coupon of the center.';
+    END IF;
+  END IF;
+  IF COALESCE(OLD.course_coupon_discount, 0) <> 0 THEN
+    NEW.course_coupon_discount   := OLD.course_coupon_discount;
+    NEW.course_coupon_code       := OLD.course_coupon_code;
+    NEW.course_coupon_program_id := OLD.course_coupon_program_id;
+    IF NEW.programme_id IS DISTINCT FROM OLD.programme_id
+       AND NOT student_coupon_ok(NEW.id, NEW.center_id, 'course', NEW.course_coupon_code, NEW.course_coupon_discount, NEW.programme_id) THEN
+      RAISE EXCEPTION 'This student has a Course Coupon for the present course. Please ask the office to change the course.';
+    END IF;
+  ELSIF COALESCE(NEW.course_coupon_discount, 0) <> 0 THEN
+    NEW.course_coupon_code := upper(btrim(NEW.course_coupon_code));
+    NEW.course_coupon_program_id := NEW.programme_id;
+    PERFORM pg_advisory_xact_lock(hashtext('student_coupon:' || COALESCE(NEW.course_coupon_code, '')));
+    IF NEW.course_coupon_discount < 0
+       OR NOT student_coupon_ok(NEW.id, NEW.center_id, 'course', NEW.course_coupon_code, NEW.course_coupon_discount, NEW.programme_id) THEN
+      RAISE EXCEPTION 'This course coupon discount does not match a coupon of the center.';
+    END IF;
+  END IF;
   -- A corrected application goes back to Pending; nothing else moves it.
   IF NEW.status IS DISTINCT FROM OLD.status
      AND NOT (NEW.status = 'Pending' AND (OLD.status = 'Rejected' OR (OLD.status = 'Hold' AND OLD.doc_verified_at IS NULL))) THEN
