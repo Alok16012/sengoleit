@@ -249,7 +249,7 @@ export default function CenterStudents() {
                     >
                       <Download size={14} className={downloading === s.id ? 'animate-pulse text-[#933d18]' : 'text-gray-500'} />
                     </Button>
-                    {courseComplete(s, results) && (
+                    {statusFilter === 'Course Complete' && (
                       <Button size="sm" variant="ghost" onClick={() => setApplyStudent(s)} title="Apply for a certificate">
                         <FileBadge size={13} className="text-[#933d18]" />
                         <span className="text-xs ml-1 text-[#933d18] whitespace-nowrap">Apply Now</span>
