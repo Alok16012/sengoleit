@@ -11,15 +11,17 @@ import { courseComplete } from '../utils/reRegistration'
 
 // Center login: Apply Now (students whose course is complete) and Pending
 // Documents (any student of the center) — choose the student, then the form.
-export default function CenterStudentAction({ kind, centerId, onClose }) {
+// `student` skips the choosing: the button was on that student's own row.
+export default function CenterStudentAction({ kind, centerId, student: preset = null, onClose }) {
   const [rows, setRows] = useState(null)
   const [err, setErr] = useState('')
   const [q, setQ] = useState('')
-  const [student, setStudent] = useState(null)
+  const [student, setStudent] = useState(preset)
   const [mode, setMode] = useState(kind)
   const apply = kind === 'apply'
 
   useEffect(() => {
+    if (preset) return
     let off = false
     async function load() {
       const { data, error } = await fetchAllRows(() => {
@@ -35,7 +37,7 @@ export default function CenterStudentAction({ kind, centerId, onClose }) {
     }
     load().then(r => { if (!off) setRows(r) }).catch(e => { if (!off) { setErr(e.message); setRows([]) } })
     return () => { off = true }
-  }, [centerId, apply])
+  }, [centerId, apply, preset])
 
   if (student && mode === 'apply') return <CertificateApplyModal student={student} onClose={onClose} onPendingDocs={() => setMode('docs')} />
   if (student) return <PendingDocsModal student={student} onClose={onClose} />

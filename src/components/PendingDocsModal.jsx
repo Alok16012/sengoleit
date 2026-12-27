@@ -13,6 +13,10 @@ const STATUS = {
   Pending: 'bg-amber-50 text-amber-700', Received: 'bg-emerald-50 text-emerald-700', Rejected: 'bg-red-50 text-red-700',
 }
 
+const BLANK = {
+  document: '', hard: null, delivery: '', docket: '', courier: '', postedOn: '', toAddress: '', givenTo: '', givenOn: '', location: '', remarks: '',
+}
+
 function useSent(student, token) {
   const [info, setInfo] = useState(null)
   const [err, setErr] = useState('')
@@ -55,7 +59,7 @@ function SentList({ info }) {
 // marks what it received.
 export default function PendingDocsModal({ student, token, onClose }) {
   const { info, err: loadErr, load } = useSent(student, token)
-  const [f, setF] = useState({ document: '', hard: null, delivery: '', docket: '', givenTo: '', givenOn: '', remarks: '' })
+  const [f, setF] = useState(BLANK)
   const [scan, setScan] = useState(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -72,12 +76,17 @@ export default function PendingDocsModal({ student, token, onClose }) {
     if (!scan) { setErr('Upload the scan of the document.'); return }
     if (f.hard && !f.delivery) { setErr('Choose By Post or In Hand.'); return }
     if (f.hard && f.delivery === 'POST' && !f.docket.trim()) { setErr('Enter the docket number.'); return }
+    if (f.hard && f.delivery === 'POST' && !f.courier.trim()) { setErr('Enter the courier name.'); return }
+    if (f.hard && f.delivery === 'POST' && !f.postedOn) { setErr('Enter the date of post.'); return }
+    if (f.hard && f.delivery === 'POST' && f.postedOn > todayLocal()) { setErr('The date of post cannot be in the future.'); return }
+    if (f.hard && f.delivery === 'POST' && !f.toAddress.trim()) { setErr('Enter the address it was sent to.'); return }
     if (f.hard && f.delivery === 'HAND' && (!f.givenTo.trim() || !f.givenOn)) { setErr('Enter the name of the person it was given to and the date.'); return }
+    if (f.hard && f.delivery === 'HAND' && !f.location.trim()) { setErr('Enter the location where it was given.'); return }
     setBusy(true)
     try {
       await submitPendingDoc({ student, token }, { ...f, scan: await uploadFile('doc', scan) })
       setDone(`${pendingDocLabel(f.document)} sent to the Document Department.`)
-      setF({ document: '', hard: null, delivery: '', docket: '', givenTo: '', givenOn: '', remarks: '' }); setScan(null)
+      setF(BLANK); setScan(null)
       await load()
     } catch (e) { setErr(e.message) }
     setBusy(false)
@@ -107,11 +116,21 @@ export default function PendingDocsModal({ student, token, onClose }) {
                 <Choice on={f.delivery === 'POST'} onClick={() => put('delivery', 'POST')} title="By Post" text="Sent by post or courier" />
                 <Choice on={f.delivery === 'HAND'} onClick={() => put('delivery', 'HAND')} title="In Hand" text="Given to a person" />
               </div>
-              {f.delivery === 'POST' && <Labeled label="Docket No." required><input className={fieldCls} value={f.docket} onChange={e => put('docket', e.target.value)} /></Labeled>}
+              {f.delivery === 'POST' && (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <Labeled label="Docket No." required><input className={fieldCls} value={f.docket} onChange={e => put('docket', e.target.value)} /></Labeled>
+                    <Labeled label="Courier Name" required><input className={fieldCls} maxLength={100} value={f.courier} onChange={e => put('courier', e.target.value)} /></Labeled>
+                    <Labeled label="Date of Post" required><DateInput value={f.postedOn} onChange={e => put('postedOn', e.target.value)} /></Labeled>
+                  </div>
+                  <Labeled label="To Address" required><textarea className={fieldCls} rows={2} maxLength={500} value={f.toAddress} onChange={e => put('toAddress', e.target.value)} /></Labeled>
+                </>
+              )}
               {f.delivery === 'HAND' && (
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <Labeled label="Given To (Name)" required><input className={fieldCls} value={f.givenTo} onChange={e => put('givenTo', e.target.value)} /></Labeled>
                   <Labeled label="Date" required><DateInput value={f.givenOn} onChange={e => put('givenOn', e.target.value)} /></Labeled>
+                  <Labeled label="Location" required><input className={fieldCls} maxLength={200} value={f.location} onChange={e => put('location', e.target.value)} /></Labeled>
                 </div>
               )}
             </>

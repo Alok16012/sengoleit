@@ -5,10 +5,11 @@ import { useAuth } from '../../context/AuthContext'
 import { Table, Thead, Tbody, Th, Td, Tr } from '../../components/ui/Table'
 import PageHeader from '../../components/ui/PageHeader'
 import Button from '../../components/ui/Button'
-import { Plus, Search, Download, Send, PencilLine } from 'lucide-react'
+import { Plus, Search, Download, Send, PencilLine, FileBadge } from 'lucide-react'
 import { courseComplete, fetchReRegistrations, nextTerm, reRegBlocker } from '../../utils/reRegistration'
 import { admitCardsForMany } from '../../utils/semesterAdmitCards'
 import ForwardStudentModal from '../../components/ForwardStudentModal'
+import CenterStudentAction from '../../components/CenterStudentAction'
 import { fetchDeclaredSemesters } from '../../utils/semesterResults'
 import { generateStudentPDF } from '../../utils/generateStudentPDF'
 import { resolveStudentDocUrls } from '../../utils/resolveStudentDocs'
@@ -70,6 +71,7 @@ export default function CenterStudents() {
   const [results, setResults] = useState({})
   const [myCenterId, setMyCenterId] = useState(null)
   const [forwardStudent, setForwardStudent] = useState(null)   // whose "Forward?" window is open
+  const [applyStudent, setApplyStudent] = useState(null)       // Apply Now: certificates of a finished course
   const { user } = useAuth()
   // The header search bar lands here as ?q=… — adopt it as the list filter.
   const location = useLocation()
@@ -247,6 +249,12 @@ export default function CenterStudents() {
                     >
                       <Download size={14} className={downloading === s.id ? 'animate-pulse text-[#933d18]' : 'text-gray-500'} />
                     </Button>
+                    {courseComplete(s, results) && (
+                      <Button size="sm" variant="ghost" onClick={() => setApplyStudent(s)} title="Apply for a certificate">
+                        <FileBadge size={13} className="text-[#933d18]" />
+                        <span className="text-xs ml-1 text-[#933d18] whitespace-nowrap">Apply Now</span>
+                      </Button>
+                    )}
                     {s.status === 'Pending' && !s.forwarded_at && !s.centers?.is_staging && (
                       <Button size="sm" variant="ghost" onClick={() => setForwardStudent(s)} title="Forward to Document Dept.">
                         <Send size={13} className="text-[#933d18]" />
@@ -298,6 +306,9 @@ export default function CenterStudents() {
         </Table>
       )}
 
+      {applyStudent && (
+        <CenterStudentAction kind="apply" centerId={myCenterId} student={applyStudent} onClose={() => setApplyStudent(null)} />
+      )}
       {forwardStudent && (
         <ForwardStudentModal student={forwardStudent} onClose={() => setForwardStudent(null)}
           onDone={() => { setForwardStudent(null); fetchStudents(myCenterId) }} />

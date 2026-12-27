@@ -45,7 +45,7 @@ export default function PendingDocuments({ onCount }) {
   const canReject = canVerify || may('document_dept.reject')
   const q = search.trim().toLowerCase()
   const found = (rows || []).filter(p => !q || [p.students?.student_name, p.students?.enrollment_no, p.students?.admission_number, p.students?.mobile_no,
-    p.centers?.center_name, p.centers?.center_code, p.docket_no, p.given_to, pendingDocLabel(p.document)].filter(Boolean).join(' ').toLowerCase().includes(q))
+    p.centers?.center_name, p.centers?.center_code, p.docket_no, p.courier_name, p.to_address, p.given_to, p.given_location, pendingDocLabel(p.document)].filter(Boolean).join(' ').toLowerCase().includes(q))
   const list = found.filter(p => p.status === tab)
 
   function start(p) {

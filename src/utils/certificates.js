@@ -76,6 +76,7 @@ export const fetchPendingDocs = (w) => call('pending_doc_list', who(w))
 export const submitPendingDoc = (w, f) => call('pending_doc_submit', {
   ...who(w), p_document: f.document, p_scan_url: f.scan, p_hard: !!f.hard, p_delivery: f.delivery || null,
   p_docket: f.docket || null, p_given_to: f.givenTo || null, p_given_on: f.givenOn || null, p_remarks: f.remarks || null,
+  p_courier: f.courier || null, p_posted_on: f.postedOn || null, p_to_address: f.toAddress || null, p_location: f.location || null,
 })
 export const receivePendingDoc = (f) => call('pending_doc_receive', {
   p_id: f.id || null, p_student: f.student || null, p_document: f.document || null,
@@ -108,8 +109,11 @@ export const todayLocal = () => {
 // How the hard copy was sent, in a line.
 export function sentText(p) {
   if (!p.with_hard_copy) return 'Scan'
-  if (p.delivery === 'POST') return `Scan and hard copy · by post, docket ${p.docket_no}`
-  if (p.delivery === 'HAND') return `Scan and hard copy · in hand to ${p.given_to} on ${formatDate(p.given_on)}`
+  if (p.delivery === 'POST') {
+    return ['Scan and hard copy', `by post, docket ${p.docket_no}`, p.courier_name,
+      p.posted_on && `posted on ${formatDate(p.posted_on)}`, p.to_address && `to ${p.to_address}`].filter(Boolean).join(' · ')
+  }
+  if (p.delivery === 'HAND') return `Scan and hard copy · in hand to ${p.given_to} on ${formatDate(p.given_on)}${p.given_location ? ` at ${p.given_location}` : ''}`
   return 'Hard copy'
 }
 // What of it has been received.
