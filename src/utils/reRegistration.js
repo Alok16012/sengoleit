@@ -1,3 +1,4 @@
+import { formatDate } from './formatDate'
 import { supabase } from '../lib/supabase'
 import { computeSemesterFeeStatus } from './courseFee'
 import { recordFeeDeduction } from './feeLedger'
@@ -199,19 +200,40 @@ export function nextTerm(student) {
   }
 }
 
+// The day a semester starts, 'YYYY-MM-01': Semester 1 with the session, each
+// one after it six months later. Session July 2025 → Semester 4 in January
+// 2027. '' when the session has no start date. The database refuses a request
+// by the same rule (add_re_registration_semester_start.sql).
+export function semesterOpensOn(sessionStart, sem) {
+  const m = String(sessionStart || '').match(/^(\d{4})-(\d{2})/)
+  if (!m) return ''
+  const months = Number(m[1]) * 12 + Number(m[2]) - 1 + 6 * (Math.max(Number(sem) || 1, 1) - 1)
+  return `${Math.floor(months / 12)}-${String(months % 12 + 1).padStart(2, '0')}-01`
+}
+
 // The terms this student can be re-registered into: the next one, up to the
-// last of the course. [{ n, label }]
-export function termChoices(student) {
+// last of the course. [{ n, label, opensOn }] — opensOn is '' for a term that
+// has started (or whose Admit Card Issue Date has come), else the day it does.
+// `basis` comes from loadReRegBasis.
+export function termChoices(student, basis) {
   const t = nextTerm(student)
   if (t.atEnd) return []
   const last = t.total || t.current + 1
-  return Array.from({ length: last - t.current }, (_, i) => ({ n: t.current + 1 + i, label: `${ORD(t.current + 1 + i)} ${t.unit}` }))
+  return Array.from({ length: last - t.current }, (_, i) => {
+    const n = t.current + 1 + i
+    const sem = t.unit === 'Year' ? (n - 1) * 2 + 1 : n
+    const on = semesterOpensOn(basis?.sessionStart, sem)
+    const issue = basis?.issueDates?.[sem]
+    const started = !on || dateReached(on) || (!!issue && dateReached(issue))
+    return { n, label: `${ORD(n)} ${t.unit}`, opensOn: started ? '' : on }
+  })
 }
 
 // What the fee of a re-registration is worked out from: the course fee of every
-// semester and the Examination Calendar's Admit Card Issue Dates.
+// semester and the Examination Calendar's Admit Card Issue Dates, and the
+// day the session started.
 export async function loadReRegBasis(student) {
-  const [fee, issueDates] = await Promise.all([
+  const [fee, issueDates, session] = await Promise.all([
     computeSemesterFeeStatus({
       programme_id: student.programme_id,
       session_id: student.session_id,
@@ -226,8 +248,11 @@ export async function loadReRegBasis(student) {
       sharing_pct: student.fee_sharing_pct,
     }),
     fetchAdmitIssueDates(student.session_id),
+    student.session_id
+      ? supabase.from('academic_sessions').select('start_date').eq('id', student.session_id).maybeSingle()
+      : { data: null },
   ])
-  return { ...fee, issueDates }
+  return { ...fee, issueDates, sessionStart: session.data?.start_date || '' }
 }
 
 // The semester-wise fee of re-registering `student` up to term `toN`.
@@ -386,6 +411,10 @@ export async function requestReRegistration({ student, toN, quoted, remarks }) {
   const blocked = reRegBlocker(st, { admitCards, results, reReg })
   if (blocked) {
     return { error: { message: `${blocked.label}. A student can be re-registered only after the Exam Section has issued the current semester's admit card and declared its result.` } }
+  }
+  const target = termChoices(st, basis).find(c => c.n === Math.max(Number(toN) || t.current + 1, t.current + 1))
+  if (target?.opensOn) {
+    return { error: { message: `The ${target.label} has not started yet. Re-registration for it opens on ${formatDate(target.opensOn)}.` } }
   }
   const plan = planReRegistration(st, basis, toN)
   if (plan.noFee) return { error: { message: 'The course fee of this program is not set in Fee Management, or it could not be read.' } }

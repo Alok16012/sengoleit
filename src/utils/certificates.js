@@ -26,6 +26,22 @@ export const PENDING_DOCS = [
   ['tenth_marksheet_url', '10th Marksheet'], ['twelfth_marksheet_url', '12th Marksheet'],
   ['tc_url', 'Transfer Certificate (TC)'], ['migration_url', 'Migration Certificate'],
 ]
+// What a student still has to send: [column, label, hardOnly]. A document is
+// pending when there is no scan of it and none is waiting with the Document
+// Dept., or when the last one sent was rejected. The TC / Migration is also
+// pending until its hard copy is received — either of the two will do.
+// `info` is what pending_doc_list() returns, newest first.
+const HARD_COPY_DOCS = ['tc_url', 'migration_url']
+export function docsStillPending(info) {
+  const hardDone = info.sent.some(p => HARD_COPY_DOCS.includes(p.document) && p.hard_received_at && p.status !== 'Rejected')
+  return PENDING_DOCS.flatMap(([k, l]) => {
+    const last = info.sent.find(p => p.document === k)
+    if (last?.status === 'Pending') return []
+    const have = last?.status !== 'Rejected' && (info.on_record.includes(k) || last?.status === 'Received')
+    if (HARD_COPY_DOCS.includes(k)) return hardDone ? [] : [[k, l, have]]
+    return have ? [] : [[k, l, false]]
+  })
+}
 export const pendingDocLabel = (key) => PENDING_DOCS.find(([k]) => k === key)?.[1] || key
 
 // The university's UPI QR, the same one its website shows. Used until another

@@ -47,3 +47,16 @@ export async function fetchCodeCenters(superCenterId) {
 }
 
 export const couponKey = c => String(c?.coupon_code || c?.id?.slice(0, 8) || '').toUpperCase()
+
+// The center of an approval code: { name, enrollment } of the one it opened, or
+// { enrollment, reserved } — the center code set aside when the approval code
+// was generated (add_approval_code_center_code.sql). null when there is neither.
+export function codeCenter(c, usedBy) {
+  const reserved = c?.reserved_center_code || ''
+  if (c?.is_used || c?.used_at) {
+    const who = usedBy?.[couponKey(c)]
+    return who ? { ...who, enrollment: who.enrollment || reserved } : null
+  }
+  return reserved ? { name: '', enrollment: reserved, reserved: true } : null
+}
+

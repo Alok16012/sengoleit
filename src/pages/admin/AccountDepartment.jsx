@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase, supabaseAdmin } from '../../lib/supabase'
+import { setCenterPassword } from '../../utils/centerPassword'
 import { useAuth } from '../../context/AuthContext'
 import { computeCumulativeCourseFee, holdAmount } from '../../utils/courseFee'
 import PageHeader from '../../components/ui/PageHeader'
@@ -215,96 +216,17 @@ export default function AccountDepartment() {
     const center = centers.find(c => c.id === centerId)
     if (!center?.email) { alert('This center has no email address.'); return }
 
-    const role = center.center_type === 'super_center' ? 'super_center' : 'center'
-
-    // Save password to DB for display
-    await supabase.from('centers').update({ generated_password: newPass }).eq('id', centerId)
-
-    // Preferred path — service-role admin API can change an EXISTING user's password
-    // (signUp cannot; it only creates new users).
-    if (supabaseAdmin) {
-      let userId = null
-      try {
-        const { data: list } = await supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 1000 })
-        userId = list?.users?.find(u => u.email?.toLowerCase() === center.email.toLowerCase())?.id || null
-      } catch (_) { /* fall through to create */ }
-
-      if (userId) {
-        const { error: updErr } = await supabaseAdmin.auth.admin.updateUserById(userId, {
-          password: newPass,
-          user_metadata: { role },
-        })
-        if (updErr) { alert('Password update failed: ' + updErr.message); return }
-        await supabase.from('profiles').upsert({ id: userId, role })
-        alert(`✓ Password updated! ${center.email} can now log in with the new password.`)
-      } else {
-        const { data: created, error: cErr } = await supabaseAdmin.auth.admin.createUser({
-          email: center.email,
-          password: newPass,
-          email_confirm: true,
-          user_metadata: { role },
-        })
-        if (cErr) { alert('User create failed: ' + cErr.message); return }
-        if (created?.user) await supabase.from('profiles').upsert({ id: created.user.id, role })
-        alert(`✓ Account created! ${center.email} can now log in with the password.`)
-      }
-      setEditingPassword(prev => { const n = { ...prev }; delete n[centerId]; return n })
-      fetchAll()
-      return
-    }
-
-    // Fallback (no service key) — signUp can only create NEW users, not change existing passwords.
-    const { data: { session: adminSession } } = await supabase.auth.getSession()
-    const { data: signUpData, error: signUpErr } = await supabase.auth.signUp({
-      email: center.email,
-      password: newPass,
-      options: { data: { role } }
-    })
-    if (!signUpErr && signUpData?.user) {
-      await supabase.from('profiles').upsert({ id: signUpData.user.id, role })
-    }
-    if (adminSession?.access_token) {
-      await supabase.auth.setSession({
-        access_token: adminSession.access_token,
-        refresh_token: adminSession.refresh_token,
-      })
-    }
-
-    if (signUpErr && signUpErr.message.toLowerCase().includes('already registered')) {
-      alert(`The password was NOT actually changed — this email is already registered, and an existing user's password can only be changed using the service key.\n\nFor now: Supabase Dashboard → Authentication → Users → "${center.email}" → Reset/Update password.\n\nPermanent fix: add the real VITE_SUPABASE_SERVICE_KEY to your .env file.`)
-    } else if (signUpErr) {
-      alert('Error: ' + signUpErr.message)
-    } else {
-      alert(`✓ Password set! ${center.email} can now log in with the password.`)
-    }
-
+    const { error, created } = await setCenterPassword(center, newPass)
+    if (error) { alert('The password was not changed: ' + error); return }
+    alert(created
+      ? `✓ Login created! ${center.email} can now log in with this password.`
+      : `✓ Password changed! ${center.email} can now log in with the new password. Anyone signed in with the old one is signed out.`)
     setEditingPassword(prev => { const n = { ...prev }; delete n[centerId]; return n })
     fetchAll()
   }
 
-  // Code structure: Super Center => CTR001, CTR002...  Center => SIU001, SIU002...
-  // Numbering starts at 001 and fills the LOWEST free slot: if earlier codes
-  // were freed up (centers deleted), the next center reuses the smallest unused
-  // number instead of always climbing past the current max.
-  async function generateNextCode(prefix) {
-    const { data } = await supabase.from('centers').select('center_code').not('center_code', 'is', null)
-    const re = new RegExp(`^${prefix}(\\d+)$`)
-    const used = new Set(
-      (data || [])
-        .map(c => c.center_code?.match(re)?.[1])
-        .filter(Boolean)
-        .map(Number)
-    )
-    let next = 1
-    while (used.has(next)) next++
-    return `${prefix}${String(next).padStart(3, '0')}`
-  }
-
   async function handleApprove(center, notes, walletAmount, depType = 'coupon') {
     setAccSaving(true)
-    const prefix = center.center_type === 'super_center' ? 'CTR' : 'SIU'
-    const centerCode = center.center_code || await generateNextCode(prefix)
-
     // The deposit can never exceed what the center actually paid.
     const paidCap = Math.round(Number(center.amount_paid || center.payment_amount || 0))
     const depositNum = Math.min(paidCap, Math.round(Number(walletAmount) || 0))
@@ -317,13 +239,14 @@ export default function AccountDepartment() {
       ? Math.round(Number(center.virtual_balance || 0)) + depositNum
       : Math.round(Number(center.coupon_wallet_balance || 0)) + depositNum
 
-    const { error: approveErr } = await supabase.from('centers').update({
+    // The center code (SIU001…, CTR001…) is given by the database: the one set
+    // aside with its approval code, else the lowest free one.
+    const { data: approved, error: approveErr } = await supabase.from('centers').update({
       approval_status: 'approved',
       status: 'Active',
-      center_code: centerCode,
       ...(isWallet ? { virtual_balance: newBalance } : { coupon_wallet_balance: newBalance }),
       ...(notes && notes.trim() ? { approval_notes: notes.trim() } : {}),
-    }).eq('id', center.id)
+    }).eq('id', center.id).select('center_code').maybeSingle()
 
     if (approveErr) {
       setAccSaving(false)
@@ -356,7 +279,7 @@ export default function AccountDepartment() {
     setAccChecks({})
     setCouponRate('')
     setDepositType('coupon')
-    setApprovedModal({ ...center, center_code: centerCode, walletDeposit: depositNum, couponWalletBalance: newBalance, depositType: depType })
+    setApprovedModal({ ...center, center_code: approved?.center_code || center.center_code, walletDeposit: depositNum, couponWalletBalance: newBalance, depositType: depType })
     fetchAll()
   }
 

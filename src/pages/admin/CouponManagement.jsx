@@ -1,4 +1,5 @@
 import { useEffect, useState, Fragment } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import PageHeader from '../../components/ui/PageHeader'
 import ExportButtons from '../../components/ExportButtons'
@@ -6,11 +7,12 @@ import { Table, Thead, Tbody, Th, Td, Tr } from '../../components/ui/Table'
 import Modal from '../../components/ui/Modal'
 import Button from '../../components/ui/Button'
 import { formatDate, approvalPaymentDate } from '../../utils/formatDate'
-import { Ticket, Wallet, Sparkles, Eye, EyeOff, ChevronDown, ChevronRight, BadgeCheck, Tag, Copy, Search, Power, PowerOff, Pencil, Trash2, Clock, GraduationCap, UserPlus } from 'lucide-react'
+import { Ticket, Wallet, Sparkles, Eye, EyeOff, ChevronDown, ChevronRight, BadgeCheck, Tag, Copy, Search, Power, PowerOff, Pencil, Trash2, Clock, GraduationCap, UserPlus, Plus } from 'lucide-react'
 import CommissionWallet from '../../components/admin/CommissionWallet'
 import { fetchAllRows } from '../../utils/fetchAllRows'
 import { useAuth } from '../../context/AuthContext'
-import { fetchCouponUsers, fetchCodeCenters, couponKey } from '../../utils/couponUsers'
+import { fetchCouponUsers, fetchCodeCenters, couponKey, codeCenter } from '../../utils/couponUsers'
+import CodeCenter from '../../components/CodeCenter'
 import { previewLateCoupon, applyLateCoupon } from '../../utils/applyLateCoupon'
 
 function StatCard({ label, value, color = 'gray' }) {
@@ -35,6 +37,7 @@ const MAX_APPROVAL_CODES = 100
 
 export default function CouponManagement() {
   const { may, mayTab } = useAuth()
+  const navigate = useNavigate()
   const [coupons, setCoupons] = useState([])
   const [centers, setCenters] = useState([])
   const [programs, setPrograms] = useState([])
@@ -125,6 +128,7 @@ export default function CouponManagement() {
     alert(`Coupon applied to ${p.student.student_name}.` + (freed ? ` Old coupon ${freed} is unused again.` : '') + (refund > 0 ? ` ₹${refund.toLocaleString('en-IN')} returned to the centre wallet.` : ''))
     closeApply()
   }
+  const reservedFor = code => coupons.find(x => x.coupon_code === code)?.reserved_center_code || ''
   const applyBtn = c => may('coupons.apply') && (
     <button onClick={() => setApplyFor(c)} title="Apply this coupon to a student"
       className="inline-flex items-center gap-1 text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 px-2.5 py-1.5 rounded-lg transition-colors">
@@ -204,7 +208,7 @@ export default function CouponManagement() {
   // Delete an unused approval code outright. Uses SECURITY DEFINER RPC so
   // the delete bypasses RLS without a service-role key in the browser.
   async function deleteCode(c) {
-    if (!confirm(`Delete approval code ${c.coupon_code || c.id?.slice(0, 8).toUpperCase()}? This cannot be undone.`)) return
+    if (!confirm(`Delete approval code ${c.coupon_code || c.id?.slice(0, 8).toUpperCase()}?${c.reserved_center_code ? ` Its center code ${c.reserved_center_code} becomes free for the next center.` : ''} This cannot be undone.`)) return
     const { error } = await supabase.rpc('admin_delete_coupon', { p_id: c.id })
     if (error) { alert('Could not delete: ' + error.message); return }
     setCoupons(prev => prev.filter(x => x.id !== c.id))
@@ -434,7 +438,7 @@ export default function CouponManagement() {
     if (!(PANEL_MATCH[viewStatus] || (() => true))(c)) return false
     if (panelQ) {
       const who = usedBy[couponKey(c)]
-      const hay = `${c.id || ''} ${c.coupon_code || ''} ${c.centers?.center_name || ''} ${c.centers?.center_code || ''} ${who?.enrollment || ''} ${who?.name || ''}`.toLowerCase()
+      const hay = `${c.id || ''} ${c.coupon_code || ''} ${c.centers?.center_name || ''} ${c.centers?.center_code || ''} ${who?.enrollment || ''} ${who?.name || ''} ${c.reserved_center_code || ''}`.toLowerCase()
       if (!hay.includes(panelQ.toLowerCase())) return false
     }
     return true
@@ -1112,8 +1116,8 @@ export default function CouponManagement() {
                       { header: 'Amount', value: c => Number(c.face_value || 0),
                         pdfValue: c => `₹${Number(c.face_value || 0).toLocaleString('en-IN')}` },
                       ...(isApprovalPanel ? [
-                        { header: 'Used For Center', value: c => ((c.is_used || c.used_at) && usedBy[couponKey(c)]?.name) || '' },
-                        { header: 'Center Code', value: c => ((c.is_used || c.used_at) && usedBy[couponKey(c)]?.enrollment) || '' },
+                        { header: 'Used For Center', value: c => { const w = codeCenter(c, usedBy); return w?.reserved ? 'Reserved' : w?.name || '' } },
+                        { header: 'Center Code', value: c => codeCenter(c, usedBy)?.enrollment || '' },
                       ] : []),
                       { header: 'Transaction ID', value: c => c.payment_txn_id || '' },
                       { header: showPanelPaymentDate ? 'Payment Date' : 'Generated On',
@@ -1248,7 +1252,9 @@ export default function CouponManagement() {
                         <div className="mt-3 max-h-56 overflow-y-auto space-y-1.5">
                           {directResult.codes.map(code => (
                             <div key={code} className="flex items-center justify-between gap-2 bg-white border border-indigo-100 rounded-lg px-3 py-2">
-                              <span className="font-mono font-bold text-gray-900 tracking-wide">{code}</span>
+                              <span className="font-mono font-bold text-gray-900 tracking-wide">{code}
+                                {reservedFor(code) && <span className="ml-2 text-[11px] font-semibold text-amber-700">{reservedFor(code)}</span>}
+                              </span>
                               <button onClick={() => navigator.clipboard?.writeText(code)} title="Copy code"
                                 className="text-gray-400 hover:text-[#933d18] transition-colors"><Copy size={14} /></button>
                             </div>
@@ -1265,6 +1271,9 @@ export default function CouponManagement() {
                         <Copy size={16} />
                       </button>
                     </div>
+                    )}
+                    {directResult.codes.length === 1 && reservedFor(directResult.codes[0]) && (
+                      <p className="text-xs font-semibold text-amber-700 mt-1.5">Center code {reservedFor(directResult.codes[0])} is reserved for it</p>
                     )}
                     <p className="text-sm text-gray-600 mt-2">₹{directResult.amount.toLocaleString('en-IN')}{directResult.codes.length > 1 ? ' each' : ''} · {directResult.centerName}</p>
                   </div>
@@ -1307,7 +1316,7 @@ export default function CouponManagement() {
                   </div>
                   <p className="text-xs text-gray-500">
                     {isApprovalPanel
-                      ? `${directQtyNum} approval code${directQtyNum === 1 ? '' : 's'} of ₹${Math.round(Number(directAmount) || 0).toLocaleString('en-IN')} each will be created for the selected super center (up to ${MAX_APPROVAL_CODES} at once). Each code opens one center.`
+                      ? `${directQtyNum} approval code${directQtyNum === 1 ? '' : 's'} of ₹${Math.round(Number(directAmount) || 0).toLocaleString('en-IN')} each will be created for the selected super center (up to ${MAX_APPROVAL_CODES} at once). Each code opens one center, and its center code is reserved now.`
                       : 'A single admission coupon will be created for the selected center with this amount.'}
                   </p>
                   <div className="flex gap-3">
@@ -1331,6 +1340,7 @@ export default function CouponManagement() {
                       <th className="px-5 py-3 text-xs font-semibold text-white uppercase tracking-wide">Code</th>
                       <th className="px-5 py-3 text-xs font-semibold text-white uppercase tracking-wide">Super Center</th>
                       <th className="px-5 py-3 text-xs font-semibold text-white uppercase tracking-wide">Amount</th>
+                      <th className="px-5 py-3 text-xs font-semibold text-white uppercase tracking-wide">Used For Center</th>
                       <th className="px-5 py-3 text-xs font-semibold text-white uppercase tracking-wide">Generated</th>
                       <th className="px-5 py-3 text-xs font-semibold text-white uppercase tracking-wide">Status</th>
                       <th className="px-5 py-3 text-xs font-semibold text-white uppercase tracking-wide text-center">Action</th>
@@ -1339,7 +1349,7 @@ export default function CouponManagement() {
                   </thead>
                   <tbody>
                     {panelList.length === 0 ? (
-                      <tr><td colSpan={7} className="px-4 py-12 text-center text-gray-400">
+                      <tr><td colSpan={8} className="px-4 py-12 text-center text-gray-400">
                         No unused approval codes {panelQ ? 'match your search.' : 'yet.'}
                       </td></tr>
                     ) : panelList.map((c, i) => {
@@ -1360,6 +1370,7 @@ export default function CouponManagement() {
                           {c.centers?.center_code && <span className="text-[10px] text-gray-400 font-mono">{c.centers.center_code}</span>}
                         </td>
                         <td className="px-5 py-3.5 font-bold text-gray-900 text-sm">₹{Number(c.face_value || 0).toLocaleString('en-IN')}</td>
+                        <td className="px-5 py-3.5"><CodeCenter coupon={c} usedBy={usedBy} /></td>
                         <td className="px-5 py-3.5 text-gray-400 text-xs">{formatDate(c.created_at)}</td>
                         <td className="px-5 py-3.5">
                           {/* Approved (paid + verified) is read-only; otherwise status mirrors the action. */}
@@ -1392,7 +1403,6 @@ export default function CouponManagement() {
                             <div className="text-center"><span className="text-xs text-gray-300">—</span></div>
                           ) : (
                             <div className="flex items-center justify-center gap-2">
-                                {applyBtn(c)}
                               {may('coupons.edit') && (
                               <button onClick={() => { setEditCode(c); setEditAmount(String(Math.round(Number(c.face_value || 0)))) }}
                                 title="Edit amount"
@@ -1459,12 +1469,7 @@ export default function CouponManagement() {
                             </div>
                           </td>
                           <td className="px-5 py-3.5">
-                            {used && usedBy[couponKey(c)] ? (
-                              <>
-                                <p className="font-semibold text-gray-900 text-sm">{usedBy[couponKey(c)].name}</p>
-                                <span className="text-[10px] text-gray-400 font-mono">{usedBy[couponKey(c)].enrollment}</span>
-                              </>
-                            ) : <span className="text-gray-300">—</span>}
+                            <CodeCenter coupon={c} usedBy={usedBy} />
                           </td>
                           <td className="px-5 py-3.5 font-mono text-xs text-gray-700">{c.payment_txn_id || '—'}</td>
                           <td className="px-5 py-3.5 text-gray-400 text-xs">{showPanelPaymentDate ? approvalPaymentDate(c) : formatDate(c.created_at)}</td>
@@ -1482,7 +1487,12 @@ export default function CouponManagement() {
                             )}
                           </td>
                           <td className="px-5 py-3.5 text-center">
-                            {used || pendingAccounts || approvedPaid ? (
+                            {approvedPaid && !c.is_rejected && !c.is_hold && !c.is_disabled && may('centers.add') ? (
+                              <button onClick={() => navigate('/admin/centers/new', { state: { approvalCode: c.coupon_code } })}
+                                className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-3 py-1.5 rounded-lg transition-colors">
+                                <Plus size={13} /> Create Center
+                              </button>
+                            ) : used || pendingAccounts || approvedPaid ? (
                               <span className="text-xs text-gray-300">—</span>
                             ) : c.is_activated ? may('coupons.toggle') && (
                               <button onClick={() => toggleActivate(c)}

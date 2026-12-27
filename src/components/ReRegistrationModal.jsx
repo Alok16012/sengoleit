@@ -22,7 +22,11 @@ export default function ReRegistrationModal({ student, request, mode, onClose, o
   const [err, setErr] = useState('')
 
   const term = nextTerm(student)
-  const choices = termChoices(student)
+  // Only the terms that have started; the first one that has not is named below.
+  const terms = termChoices(student, basis)
+  const choices = terms.filter(c => !c.opensOn)
+  const later = basis ? terms.find(c => c.opensOn) : null
+  const notOpen = !request && !term.atEnd && !!basis && !choices.length
   const [toN, setToN] = useState(() => (request ? parseInt(request.to_term, 10) : term.current + 1) || term.current + 1)
   const isDecided = !!request && request.status !== 'Pending'
   const alreadyHeld = !!request?.held_at
@@ -88,6 +92,11 @@ export default function ReRegistrationModal({ student, request, mode, onClose, o
               <AlertTriangle size={15} className="mt-0.5 shrink-0" />
               <span>This student is already in the final {term.unit.toLowerCase()} ({term.currentLabel}) of the programme — there is nothing to re-register into.</span>
             </div>
+          ) : notOpen ? (
+            <div className="flex items-start gap-2 bg-amber-50 border border-amber-200 rounded-xl p-3 text-sm text-amber-800">
+              <AlertTriangle size={15} className="mt-0.5 shrink-0" />
+              <span>The {later.label} has not started yet. Re-registration for it opens on {formatDate(later.opensOn)}.</span>
+            </div>
           ) : (
             <>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -111,6 +120,10 @@ export default function ReRegistrationModal({ student, request, mode, onClose, o
                   <p className={`text-sm font-bold ${short ? 'text-red-700' : 'text-gray-800'}`}>{wallet == null ? '—' : money(wallet)}</p>
                 </div>
               </div>
+
+              {!request && later && (
+                <p className="text-[11px] text-gray-500">The {later.label} has not started yet — it can be chosen from {formatDate(later.opensOn)}.</p>
+              )}
 
               {isDecided ? (
                 <p className="text-sm bg-gray-50 rounded-xl p-3">
@@ -229,7 +242,7 @@ export default function ReRegistrationModal({ student, request, mode, onClose, o
           {mode === 'review' && request && (
             <Button variant="secondary" size="md" onClick={reject} disabled={busy}>Reject</Button>
           )}
-          {!(term.atEnd && !request) && (
+          {!(term.atEnd && !request) && !notOpen && (
             <Button variant="primary" size="md" onClick={submit} disabled={busy || short || (mode === 'request' && (!plan || plan.noFee))}>
               <CheckCircle2 size={14} />
               {busy ? 'Working…'

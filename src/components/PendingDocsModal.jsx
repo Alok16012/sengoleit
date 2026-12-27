@@ -5,7 +5,7 @@ import DateInput from './ui/DateInput'
 import { Labeled, FilePick, Choice, Notice, fieldCls } from './ui/FormBits'
 import { formatDate } from '../utils/formatDate'
 import {
-  PENDING_DOCS, pendingDocLabel, fetchPendingDocs, submitPendingDoc, receivePendingDoc, uploadFile, todayLocal,
+  PENDING_DOCS, docsStillPending, pendingDocLabel, fetchPendingDocs, submitPendingDoc, receivePendingDoc, uploadFile, todayLocal,
   sentText, receivedText, receiveError,
 } from '../utils/certificates'
 
@@ -51,7 +51,8 @@ function SentList({ info }) {
 }
 
 // Center login and student portal: send a document in — a scan, or a scan and
-// the hard copy. The Document Dept. marks what it received.
+// the hard copy. Only the documents still pending are offered. The Document Dept.
+// marks what it received.
 export default function PendingDocsModal({ student, token, onClose }) {
   const { info, err: loadErr, load } = useSent(student, token)
   const [f, setF] = useState({ document: '', hard: null, delivery: '', docket: '', givenTo: '', givenOn: '', remarks: '' })
@@ -60,6 +61,9 @@ export default function PendingDocsModal({ student, token, onClose }) {
   const [err, setErr] = useState('')
   const [done, setDone] = useState('')
   const put = (k, v) => { setF(p => ({ ...p, [k]: v })); setErr(''); setDone('') }
+  const pending = info ? docsStillPending(info) : []
+  // The scan is already there: what is left to send is the hard copy.
+  const choose = k => { put('document', k); if (pending.find(d => d[0] === k)?.[2]) put('hard', true) }
 
   async function submit() {
     setErr('')
@@ -84,10 +88,12 @@ export default function PendingDocsModal({ student, token, onClose }) {
       {!info ? (loadErr ? <Notice>{loadErr}</Notice> : <p className="text-sm text-gray-400 py-6 text-center">Loading…</p>) : (
         <div className="space-y-4">
           {done && <Notice tone="ok">{done}</Notice>}
-          <Labeled label="Document" required>
-            <select className={fieldCls} value={f.document} onChange={e => put('document', e.target.value)}>
+          {!pending.length && <Notice tone="ok">No document is pending{info.sent.some(p => p.status === 'Pending') ? ' to be sent — the Document Department is checking what was sent' : ''}.</Notice>}
+          {pending.length > 0 && (<>
+          <Labeled label={`Pending Document (${pending.length})`} required>
+            <select className={fieldCls} value={f.document} onChange={e => choose(e.target.value)}>
               <option value="">Choose the document</option>
-              {PENDING_DOCS.map(([k, l]) => <option key={k} value={k}>{optionText(info, k, l)}</option>)}
+              {pending.map(([k, l, hardOnly]) => <option key={k} value={k}>{hardOnly ? `${l} — hard copy pending` : l}</option>)}
             </select>
           </Labeled>
           <div className="grid grid-cols-2 gap-2">
@@ -112,6 +118,7 @@ export default function PendingDocsModal({ student, token, onClose }) {
           )}
           {err && <Notice>{err}</Notice>}
           <div className="flex justify-end"><Button onClick={submit} disabled={busy}>{busy ? 'Submitting…' : 'Submit'}</Button></div>
+          </>)}
           <SentList info={info} />
         </div>
       )}

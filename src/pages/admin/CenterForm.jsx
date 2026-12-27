@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { supabase, supabaseAdmin } from '../../lib/supabase'
 import PageHeader from '../../components/ui/PageHeader'
 import Input, { Select, Textarea } from '../../components/ui/Input'
@@ -103,7 +103,10 @@ function FileCard({ label, fieldKey, accept, isImage, value, onUpload, isUploadi
 export default function CenterForm() {
   const { id } = useParams()
   const navigate = useNavigate()
+  const location = useLocation()
   const isEdit = Boolean(id)
+  // "Create Center" on a paid approval code (Coupon Management → To Verify).
+  const presetCode = !isEdit ? (location.state?.approvalCode || '') : ''
 
   const [form, setForm] = useState(emptyForm)
   const [allCenters, setAllCenters] = useState([])
@@ -118,6 +121,22 @@ export default function CenterForm() {
   const [stepError, setStepError] = useState('')
   const [fe, setFe] = useState({})
   const [sameAddress, setSameAddress] = useState(false)
+  const [codeCoupon, setCodeCoupon] = useState(null)    // the approval code the center is made with
+  const [codeError, setCodeError] = useState('')
+  const [depositType, setDepositType] = useState('wallet') // which wallet of the super center its amount goes to
+
+  useEffect(() => {
+    if (!presetCode) return
+    supabase.from('coupons').select('*').eq('coupon_code', presetCode).eq('coupon_type', 'approval').maybeSingle()
+      .then(({ data, error: err }) => {
+        if (err || !data) { setCodeError('This approval code was not found.'); return }
+        if (data.is_used) { setCodeError('This approval code has already been used.'); return }
+        if (data.is_rejected || data.is_disabled || data.is_hold) { setCodeError('This approval code is rejected, on hold or disabled.'); return }
+        if (!data.payment_txn_id || !data.is_activated) { setCodeError('The payment of this approval code has not been verified yet.'); return }
+        setCodeCoupon(data)
+        setForm(f => ({ ...f, center_type: 'center', super_center_id: data.center_id }))
+      })
+  }, [presetCode])
 
   const handleSameAddress = (checked) => {
     setSameAddress(checked)
@@ -288,11 +307,23 @@ export default function CenterForm() {
     // called exclusively from the "Add Center" button's onClick, so a stray Enter
     // keypress or implicit form submit can never create/redirect prematurely.
     if (step < STEPS.length - 1) return
+    if (presetCode && !codeCoupon) { setError(codeError || 'The approval code is still being checked. Try again.'); return }
     setLoading(true)
     setError(null)
     try {
       const payload = { ...form }
       if (!isEdit) payload.approval_status = 'pending'
+      if (codeCoupon) {
+        // The fee is the code's amount, already paid — recorded the way the
+        // super center's own form does it.
+        const paid = Number(codeCoupon.face_value || 0)
+        Object.assign(payload, {
+          center_type: 'center', super_center_id: codeCoupon.center_id,
+          base_fee: paid, payment_amount: paid, amount_paid: paid,
+          utr_number: codeCoupon.coupon_code, payment_status: 'offline_review',
+          payment_remark: 'Paid via Approval Code ' + codeCoupon.coupon_code,
+        })
+      }
       delete payload.id; delete payload.created_at; delete payload.updated_at
       // Login ID & password are NOT created here. The center stays login-less until the
       // Account Department verifies it and generates the credentials (savePassword there).
@@ -326,6 +357,12 @@ export default function CenterForm() {
         ? await supabase.from('centers').update(payload).eq('id', id).select('id').maybeSingle()
         : await supabase.from('centers').insert(payload).select('id').maybeSingle()
       if (err) throw err
+
+      // Marks the code used and deposits its amount into the super center's wallet.
+      if (codeCoupon && saved?.id) {
+        const { error: codeErr } = await supabase.rpc('redeem_approval_code', { p_coupon: codeCoupon.id, p_center: saved.id, p_deposit: depositType })
+        if (codeErr) alert('The center was added, but the approval code could not be marked as used:\n\n' + codeErr.message + '\n\nDo not add this center again.')
+      }
 
       // Commission is a LIST — a centre may pay more than one super centre, and
       // that list lives in center_commissions, which is what actually gets paid.
@@ -428,16 +465,32 @@ export default function CenterForm() {
 
       <form onSubmit={e => e.preventDefault()} noValidate className="flex flex-col gap-5">
 
+        {presetCode && (codeError ? (
+          <div className="flex items-start gap-2 bg-red-50 border border-red-200 rounded-xl px-4 py-3 text-sm text-red-700">
+            <AlertCircle size={15} className="mt-0.5 shrink-0" /> <span><b className="font-mono">{presetCode}</b> — {codeError}</span>
+          </div>
+        ) : codeCoupon && (
+          <div className="bg-emerald-50 border border-emerald-100 rounded-xl px-4 py-3 flex flex-wrap items-center gap-x-8 gap-y-3 text-sm text-emerald-800">
+            <div><p className="text-[10px] font-bold uppercase tracking-wide opacity-70">Approval Code (paid)</p><p className="font-mono font-bold">{codeCoupon.coupon_code}</p></div>
+            <div><p className="text-[10px] font-bold uppercase tracking-wide opacity-70">Amount</p><p className="font-bold">₹{Number(codeCoupon.face_value || 0).toLocaleString('en-IN')}</p></div>
+            {codeCoupon.reserved_center_code && <div><p className="text-[10px] font-bold uppercase tracking-wide opacity-70">Center Code on approval</p><p className="font-mono font-bold">{codeCoupon.reserved_center_code}</p></div>}
+            <Select label="Add the amount to the super center's" value={depositType} onChange={e => setDepositType(e.target.value)}>
+              <option value="wallet">Wallet</option>
+              <option value="coupon">Coupon Wallet</option>
+            </Select>
+          </div>
+        ))}
+
         {/* STEP 0: Center Identity */}
         {step === 0 && (
           <FormSection title="Center Identity" icon={<Building2 size={16} />}>
             <div className="grid grid-cols-2 gap-4">
-              <Select label="Center Type *" value={form.center_type} onChange={set('center_type')}>
+              <Select label="Center Type *" disabled={!!codeCoupon} value={form.center_type} onChange={set('center_type')}>
                 <option value="super_center">Super Center</option>
                 <option value="center">Center (Under Super Center)</option>
               </Select>
               {form.center_type === 'center' && (
-                <Select label="Super Center *" value={form.super_center_id} onChange={set('super_center_id')}>
+                <Select label="Super Center *" disabled={!!codeCoupon} value={form.super_center_id} onChange={set('super_center_id')}>
                   <option value="">Select Super Center</option>
                   {availableSuperCenters.map(c => (
                     <option key={c.id} value={c.id}>{c.center_name}{c.center_code ? ` (${c.center_code})` : ''}</option>
@@ -461,7 +514,7 @@ export default function CenterForm() {
                 Login ID &amp; password will be generated after verification by the Account Department.
               </div>
             )}
-            {form.center_type !== 'super_center' && (
+            {form.center_type !== 'super_center' && !codeCoupon && (
               <Select label="Super Center (Parent)" value={form.super_center_id} onChange={set('super_center_id')}>
                 <option value="">— None —</option>
                 {availableSuperCenters.map(c => (

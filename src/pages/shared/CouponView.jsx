@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { fetchCouponUsers, fetchCodeCenters, couponKey } from '../../utils/couponUsers'
+import CodeCenter from '../../components/CodeCenter'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../context/AuthContext'
@@ -266,6 +267,7 @@ export default function CouponView({ type = 'wallet' }) {
                 <Th>Code</Th>
                 <Th>Center</Th>
                 <Th>Amount</Th>
+                {isApproval && <Th>Used For Center</Th>}
                 <Th>Generated</Th>
                 <Th>Status</Th>
               </>
@@ -298,7 +300,7 @@ export default function CouponView({ type = 'wallet' }) {
         <Tbody>
           {filtered.length === 0 ? (
             <Tr>
-              <Td colSpan={unusedView ? 5 : isApproval ? 9 : isCourse ? 8 : 7} className="text-center text-gray-400 py-16">
+              <Td colSpan={unusedView ? (isApproval ? 6 : 5) : isApproval ? 9 : isCourse ? 8 : 7} className="text-center text-gray-400 py-16">
                 <Ticket size={28} className="mx-auto mb-2 opacity-30" />
                 <p>No coupons found</p>
               </Td>
@@ -351,6 +353,7 @@ export default function CouponView({ type = 'wallet' }) {
                       : center?.center_code && <span className="text-[10px] text-gray-400 font-mono">{center.center_code}</span>}
                   </Td>
                   <Td className="font-bold text-gray-900">₹{Number(c.face_value || 0).toLocaleString('en-IN')}</Td>
+                  {isApproval && <Td><CodeCenter coupon={c} usedBy={usedBy} /></Td>}
                   <Td className="text-gray-400 text-xs">{formatDate(c.created_at)}</Td>
                   <Td>
                     {/* Same label as the admin status/action: activated → Deactivate, otherwise Activate. */}
@@ -381,12 +384,7 @@ export default function CouponView({ type = 'wallet' }) {
                     </div>
                   </Td>
                   <Td>
-                    {isUsed && usedBy[couponKey(c)] ? (
-                      <>
-                        <p className="font-semibold text-gray-900 text-sm">{usedBy[couponKey(c)].name}</p>
-                        <span className="text-[10px] text-gray-400 font-mono">{usedBy[couponKey(c)].enrollment}</span>
-                      </>
-                    ) : <span className="text-gray-300">—</span>}
+                    <CodeCenter coupon={c} usedBy={usedBy} />
                   </Td>
                   <Td className="font-mono text-xs text-gray-700">{c.payment_txn_id || '—'}</Td>
                   <Td className="text-gray-400 text-xs">{showPaymentDate ? (paymentDateFromTxn(c.payment_txn_id) ? formatDate(paymentDateFromTxn(c.payment_txn_id)) : (center?.payment_date ? formatDate(center.payment_date) : '—')) : formatDate(c.created_at)}</Td>

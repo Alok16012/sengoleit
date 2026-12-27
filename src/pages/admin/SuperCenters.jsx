@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { supabase, supabaseAdmin } from '../../lib/supabase'
+import { supabase } from '../../lib/supabase'
+import { setCenterPassword } from '../../utils/centerPassword'
 import { Table, Thead, Tbody, Th, Td, Tr } from '../../components/ui/Table'
 import PageHeader from '../../components/ui/PageHeader'
 import ExportButtons from '../../components/ExportButtons'
@@ -93,68 +94,11 @@ export default function SuperCenters() {
     const center = data.find(c => c.id === centerId)
     if (!center?.email) { alert('This super center has no email address.'); return }
 
-    const role = 'super_center'
-
-    // Save password to DB for display
-    await supabase.from('centers').update({ generated_password: newPass }).eq('id', centerId)
-
-    // Preferred path — service-role admin API can change an EXISTING user's password.
-    if (supabaseAdmin) {
-      let userId = null
-      try {
-        const { data: list } = await supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 1000 })
-        userId = list?.users?.find(u => u.email?.toLowerCase() === center.email.toLowerCase())?.id || null
-      } catch (_) { /* fall through to create */ }
-
-      if (userId) {
-        const { error: updErr } = await supabaseAdmin.auth.admin.updateUserById(userId, {
-          password: newPass,
-          user_metadata: { role },
-        })
-        if (updErr) { alert('Password update failed: ' + updErr.message); return }
-        await supabase.from('profiles').upsert({ id: userId, role })
-        alert(`✓ Password updated! ${center.email} can now log in with the new password.`)
-      } else {
-        const { data: created, error: cErr } = await supabaseAdmin.auth.admin.createUser({
-          email: center.email,
-          password: newPass,
-          email_confirm: true,
-          user_metadata: { role },
-        })
-        if (cErr) { alert('User create failed: ' + cErr.message); return }
-        if (created?.user) await supabase.from('profiles').upsert({ id: created.user.id, role })
-        alert(`✓ Account created! ${center.email} can now log in with the password.`)
-      }
-      setEditingPassword(prev => { const n = { ...prev }; delete n[centerId]; return n })
-      fetchData()
-      return
-    }
-
-    // Fallback (no service key) — signUp can only create NEW users, not change existing passwords.
-    const { data: { session: adminSession } } = await supabase.auth.getSession()
-    const { data: signUpData, error: signUpErr } = await supabase.auth.signUp({
-      email: center.email,
-      password: newPass,
-      options: { data: { role } }
-    })
-    if (!signUpErr && signUpData?.user) {
-      await supabase.from('profiles').upsert({ id: signUpData.user.id, role })
-    }
-    if (adminSession?.access_token) {
-      await supabase.auth.setSession({
-        access_token: adminSession.access_token,
-        refresh_token: adminSession.refresh_token,
-      })
-    }
-
-    if (signUpErr && signUpErr.message.toLowerCase().includes('already registered')) {
-      alert(`The password was NOT actually changed — this email is already registered, and an existing user's password can only be changed using the service key.\n\nFor now: Supabase Dashboard → Authentication → Users → "${center.email}" → Reset/Update password.\n\nPermanent fix: add a real VITE_SUPABASE_SERVICE_KEY in .env.`)
-    } else if (signUpErr) {
-      alert('Error: ' + signUpErr.message)
-    } else {
-      alert(`✓ Password set! ${center.email} can now log in with the password.`)
-    }
-
+    const { error, created } = await setCenterPassword(center, newPass)
+    if (error) { alert('The password was not changed: ' + error); return }
+    alert(created
+      ? `✓ Login created! ${center.email} can now log in with this password.`
+      : `✓ Password changed! ${center.email} can now log in with the new password. Anyone signed in with the old one is signed out.`)
     setEditingPassword(prev => { const n = { ...prev }; delete n[centerId]; return n })
     fetchData()
   }
