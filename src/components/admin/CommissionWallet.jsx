@@ -26,6 +26,17 @@ function realAdmissionPrice(app) {
   return null
 }
 
+// Is this recharge the center's registration fee? Approving a center into its
+// Wallet records the fee as a recharge too, so the same money would earn twice.
+// The database decides it the same way (fix_registration_commission_once.sql).
+function isRegistrationDeposit(r, center) {
+  if (!(Number(center?.amount_paid) > 0)) return false
+  if (String(r.notes || '').trim().toLowerCase() === 'center registration deposit') return true
+  const utr = String(r.utr_number || '').trim().toUpperCase()
+  return Number(r.amount) === Number(center.amount_paid) && utr.length >= 6 && utr !== 'NOT FOUND'
+    && utr === String(center.utr_number || '').trim().toUpperCase()
+}
+
 // `superCenterId` and `centerId` come from the page's own filters, which sit
 // above every tab. This used to carry a second super-centre dropdown of its
 // own, so the screen asked the same question twice and the two could disagree
@@ -59,7 +70,7 @@ export default function CommissionWallet({ superCenterId = '', centerId = '' }) 
       .from('centers')
       // amount_paid is the fee the centre paid to be created — the first money
       // it ever hands over, and commission is earned on it like any recharge.
-      .select('id, center_name, center_code, center_type, commission_balance, base_fee, amount_paid, payment_date, created_at')
+      .select('id, center_name, center_code, center_type, commission_balance, base_fee, amount_paid, utr_number, payment_date, created_at')
       .order('center_name')
 
     const { data: led } = await supabase
@@ -72,7 +83,7 @@ export default function CommissionWallet({ superCenterId = '', centerId = '' }) 
     // per selection would need a second effect, and the volume here is small.
     const { data: rr, error: rrErr } = await supabase
       .from('recharge_requests')
-      .select('id, center_id, amount, notes, created_at, status')
+      .select('id, center_id, amount, notes, utr_number, created_at, status')
       .order('created_at', { ascending: false })
       .limit(1000)
 
@@ -164,12 +175,13 @@ export default function CommissionWallet({ superCenterId = '', centerId = '' }) 
       owedTo: rates.filter(x => x.center_id === row.center_id),
     })
 
-    const rechargeRows = recharges
+    const allRechargeRows = recharges
       .filter(r => rateFor.has(r.center_id))
       .map(r => ({
         ...build(r),
         kind: 'recharge',
         paid: paidRows.find(p => p.recharge_id === r.id && p.super_center_id === selectedSC.id) || null,
+        isFee: isRegistrationDeposit(r, centerById.get(r.center_id)),
       }))
 
     // The fee a centre paid to be created earns the same rate. It is not a
@@ -189,8 +201,17 @@ export default function CommissionWallet({ superCenterId = '', centerId = '' }) 
         }),
         kind: 'registration',
         paid: paidRows.find(p =>
-          p.source === 'registration' && p.center_id === c.id && p.super_center_id === selectedSC.id) || null,
+          p.source === 'registration' && p.center_id === c.id && p.super_center_id === selectedSC.id)
+          // or it was made on the recharge that put the same fee in the wallet
+          || allRechargeRows.find(r => r.isFee && r.center_id === c.id && r.paid)?.paid || null,
       }))
+
+    // The registration fee is one row, not two. Its recharge is listed only
+    // where commission had already been made on both, so the second can be seen
+    // and taken back.
+    const rechargeRows = allRechargeRows
+      .filter(r => !r.isFee || (r.paid && !registrationRows.some(g => g.paid?.id === r.paid.id)))
+      .map(r => ({ ...r, duplicate: r.isFee }))
 
     return [...registrationRows, ...rechargeRows]
       .filter(r => !centerId || r.center_id === centerId)
@@ -514,6 +535,9 @@ export default function CommissionWallet({ superCenterId = '', centerId = '' }) 
                           {r.kind === 'registration' && (
                             <span className="block text-[10px] font-bold text-[#933d18]">Registration</span>
                           )}
+                          {r.duplicate && (
+                            <span className="block text-[10px] font-bold text-red-600">Same fee as Registration</span>
+                          )}
                         </td>
                         <td className="px-3 py-2 text-xs text-gray-500">{r.notes || '—'}</td>
                         <td className="px-3 py-2 text-xs text-gray-500 whitespace-nowrap">
@@ -577,7 +601,7 @@ export default function CommissionWallet({ superCenterId = '', centerId = '' }) 
                             credits it, deactivating takes it back out. One
                             switch, and what it says is what is true. */}
                         <td className="px-3 py-2 text-center">
-                          {!done ? <span className="text-gray-300 text-xs">—</span> : may('coupons.commission') && (
+                          {!done || (r.duplicate && !r.paid?.sent_at) ? <span className="text-gray-300 text-xs">—</span> : may('coupons.commission') && (
                             <button onClick={() => markSent(r)} disabled={sentBusy === r.id}
                               title={r.paid?.sent_at
                                 ? `Take ${fmt(r.paid?.amount)} back out — they can no longer spend it`
