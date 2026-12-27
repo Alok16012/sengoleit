@@ -5,9 +5,9 @@ import qrcode from 'qrcode-generator'
 // Use the app's own bundled logo. Cards render in a window.open popup whose
 // base URL is about:blank, so a root-relative path won't resolve — build an
 // absolute URL from the running origin instead.
-const LOGO_URL = (typeof window !== 'undefined' ? window.location.origin : '') + '/assets/logo.png'
+export const LOGO_URL = (typeof window !== 'undefined' ? window.location.origin : '') + '/assets/logo.png'
 const LETTERHEAD_URL = (typeof window !== 'undefined' ? window.location.origin : '') + '/assets/letterhead.jpg'
-const SIGNATURE_URL = (typeof window !== 'undefined' ? window.location.origin : '') + '/assets/registrar-signature.png'
+export const SIGNATURE_URL = (typeof window !== 'undefined' ? window.location.origin : '') + '/assets/registrar-signature.png'
 // The Controller of Examinations' signature, from the office's own print
 // setups — on the Statement of Grades and on the Provisional, Degree and
 // Migration certificates alike. A different hand from the Registrar's letter
@@ -37,12 +37,12 @@ export const UNI_ACT = 'Established under Act No. 14 of 2025, Sikkim State Legis
 // abbreviation of the same fact.
 export const UNI_ESTD = 'Established by state Government of Sikkim by Act 14 of 2025, under Section 2(f) of UGC Act 1956 Government of India.'
 export const BRAND = '#933d18'
-const GOLD = '#d9a441'
+export const GOLD = '#d9a441'
 
 // Every DB-supplied value lands inside an HTML string rendered with
 // document.write in the viewer's browser — escape it, or a student-entered
 // name / address containing markup would execute there (stored XSS).
-function esc(val) {
+export function esc(val) {
   return String(val).replace(/[&<>"']/g, c => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
   ))
@@ -72,7 +72,7 @@ function addr(s) {
   ].filter(Boolean).join(', ') || '—'
 }
 
-function openWindow(html, title) {
+export function openWindow(html, title) {
   const win = window.open('', '_blank', 'width=860,height=700')
   if (!win) { alert('Popup blocked — please allow popups for this site.'); return null }
   win.document.write(html)
@@ -1316,7 +1316,7 @@ function code128Svg(text) {
 
 // The QR library reads each character as one byte (Latin-1), which would
 // garble a name in any other script. Hand it the UTF-8 bytes instead.
-function qrSvg(text) {
+export function qrSvg(text) {
   const bytes = new TextEncoder().encode(String(text ?? ''))
   let bin = ''
   for (const b of bytes) bin += String.fromCharCode(b)

@@ -12,12 +12,12 @@ export function Labeled({ label, required, children }) {
   )
 }
 
-export function FilePick({ file, onPick, text = 'Choose a photo or PDF' }) {
+export function FilePick({ file, onPick, text = 'Choose a photo or PDF', accept = 'image/jpeg,image/png,image/webp,application/pdf' }) {
   return (
     <label className={`flex items-center gap-2 px-3 py-2.5 border border-dashed rounded-xl text-sm cursor-pointer ${file ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'border-gray-300 text-gray-500 hover:border-[#933d18]/50'}`}>
       {file ? <CheckCircle2 size={15} className="shrink-0" /> : <Upload size={15} className="shrink-0" />}
       <span className="truncate">{file ? file.name : text}</span>
-      <input type="file" className="sr-only" accept="image/jpeg,image/png,image/webp,application/pdf"
+      <input type="file" className="sr-only" accept={accept}
         onChange={e => { onPick(e.target.files?.[0] || null); e.target.value = '' }} />
     </label>
   )

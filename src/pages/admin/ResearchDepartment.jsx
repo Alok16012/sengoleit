@@ -4,7 +4,7 @@ import { Table, Thead, Tbody, Th, Td, Tr } from '../../components/ui/Table'
 import PageHeader from '../../components/ui/PageHeader'
 import ExportButtons from '../../components/ExportButtons'
 import Button from '../../components/ui/Button'
-import { Search, FlaskConical, FileCheck2, ShieldCheck, Settings2, Save, ToggleLeft, ToggleRight, Send, GraduationCap, BadgeCheck, Ticket, Trash2, Hash, CreditCard, IndianRupee, FileText, Wallet } from 'lucide-react'
+import { Search, FlaskConical, FileCheck2, ShieldCheck, Settings2, Save, ToggleLeft, ToggleRight, Send, GraduationCap, BadgeCheck, Ticket, Trash2, Hash, CreditCard, IndianRupee, FileText, Wallet, Award } from 'lucide-react'
 import { generateOfferLetter, generateEntranceClearance, generateHallTicket, generateIDCard, generatePhdDocument, LATER_PHD_DOCS, PHD_DOC_EXTRAS, phdDocLabel } from '../../utils/generateStudentCards'
 import { resolveStudentDocUrls } from '../../utils/resolveStudentDocs'
 import { isPhdStudent, phdDocVisible, ID_CARD_DOC } from '../../utils/isPhdStudent'
@@ -12,6 +12,7 @@ import { formatDate, formatDateLong } from '../../utils/formatDate'
 import { useAuth } from '../../context/AuthContext'
 import ResearchPaymentConditions from '../../components/ResearchPaymentConditions'
 import ResearchFeeEntry from '../../components/ResearchFeeEntry'
+import HonoraryPhd from '../../components/HonoraryPhd'
 import { SearchableSelect } from '../../components/ui/SearchSelect'
 import { loadLetterSettings, saveLetterSettings, loadAssignedRefs, assignRef, unassignRef, deleteLetterSetting, setSitting } from '../../utils/letterSettings'
 
@@ -60,7 +61,7 @@ export default function ResearchDepartment() {
   const { may, mayTab } = useAuth()
   const [rows, setRows] = useState([])
   const [loading, setLoading] = useState(true)
-  const [tab, setTab] = useState(() => ['letters', 'exam', 'master', 'payment', 'fee'].find(k => mayTab('research_dept', k)) || 'letters')      // 'letters' | 'exam'
+  const [tab, setTab] = useState(() => ['letters', 'exam', 'master', 'payment', 'fee', 'honorary'].find(k => mayTab('research_dept', k)) || 'letters')      // 'letters' | 'exam'
   const [q, setQ] = useState('')
   const [sessions, setSessions] = useState([])
   const [sessionFilter, setSessionFilter] = useState('all')
@@ -695,8 +696,9 @@ export default function ResearchDepartment() {
           {mayTab('research_dept', 'exam') && <TabBtn id="exam" icon={GraduationCap} label="Forward to Exam" count={examRows.filter(s => !s.exam_forwarded_at).length} />}
           {mayTab('research_dept', 'payment') && <TabBtn id="payment" icon={IndianRupee} label="Payment Condition" />}
           {mayTab('research_dept', 'fee') && <TabBtn id="fee" icon={Wallet} label="Fee Entry" />}
+          {mayTab('research_dept', 'honorary') && <TabBtn id="honorary" icon={Award} label="Honorary Ph.D." />}
         </div>
-        {tab !== 'master' && tab !== 'payment' && tab !== 'fee' && (
+        {tab !== 'master' && tab !== 'payment' && tab !== 'fee' && tab !== 'honorary' && (
           <div className="flex items-center gap-2 flex-wrap">
             <div className="relative">
               <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
@@ -765,6 +767,8 @@ export default function ResearchDepartment() {
         ? <p className="text-center text-gray-400 py-12 text-sm">Loading…</p>
         : <ResearchPaymentConditions docs={PAY_DOCS} rules={payRules} missing={payMissing}
             canEdit={may('research_dept.manage')} onSaved={setPayRules} />)}
+
+      {tab === 'honorary' && <HonoraryPhd canEdit={may('research_dept.manage')} />}
 
       {tab === 'fee' && (payRules == null
         ? <p className="text-center text-gray-400 py-12 text-sm">Loading…</p>

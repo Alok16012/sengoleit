@@ -88,7 +88,7 @@ export const rejectPendingDoc = (id, remarks) => call('pending_doc_reject', { p_
 // Payment slips go to the public bucket like every other payment slip; scans
 // of a student's papers to the private one. The portal may only add files to
 // these two folders.
-const FOLDERS = { slip: ['documents', 'certificate-slips'], doc: ['student-docs', 'pending-docs'] }
+const FOLDERS = { slip: ['documents', 'certificate-slips'], doc: ['student-docs', 'pending-docs'], honorary: ['student-docs', 'honorary-phd'] }
 const TYPES = ['jpg', 'jpeg', 'png', 'webp', 'pdf']
 export async function uploadFile(kind, file) {
   const [bucket, folder] = FOLDERS[kind]
