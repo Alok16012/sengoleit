@@ -4,7 +4,8 @@ import { useAuth } from '../../context/AuthContext'
 import { Table, Thead, Tbody, Th, Td, Tr } from '../../components/ui/Table'
 import PageHeader from '../../components/ui/PageHeader'
 import { Search, Wallet, IndianRupee, Users } from 'lucide-react'
-import { formatDate } from '../../utils/formatDate'
+import DateInput from '../../components/ui/DateInput'
+import { formatDate, localDay } from '../../utils/formatDate'
 import { fetchFeeLedger, LEDGER_KIND_LABEL } from '../../utils/feeLedger'
 
 function StatCard({ label, value, sub, color = 'gray', icon: Icon }) {
@@ -33,6 +34,9 @@ export default function PaymentSummary() {
   const [balance, setBalance] = useState(0)
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
+  const [view, setView] = useState('all')   // 'all' deductions | 'student' wise
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
   const [myCenterId, setMyCenterId] = useState(null)
   // Deductions keyed by student id ({} = none, null = migration not run).
   const [ledger, setLedger] = useState({})
@@ -124,11 +128,22 @@ export default function PaymentSummary() {
   const entries = itemised
     ? filtered
       .flatMap(s => (ledger[s.id] || []).map(e => ({ ...e, student: byId[e.student_id] || s })))
+      // On the local day, which is the day the row shows.
+      .filter(e => { const d = localDay(e.created_at); return (!from || d >= from) && (!to || d <= to) })
       .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
     : []
   // Anything collected before the ledger existed is backfilled as one
   // 'opening' line, so this still reconciles with fee_collected.
   const entriesTotal = entries.reduce((sum, e) => sum + Number(e.amount || 0), 0)
+  // The same lines, one row per student. Entries are newest first, so students
+  // come out by their latest deduction.
+  const perStudent = [...entries.reduce((m, e) => {
+    const g = m.get(e.student.id) || { student: e.student, lines: [], total: 0 }
+    g.lines.push(e); g.total += Number(e.amount || 0)
+    return m.set(e.student.id, g)
+  }, new Map()).values()]
+  const money = n => (Number(n) < 0 ? `+ ${fmt(-n)}` : `− ${fmt(n)}`)
+  const emptyText = search || from || to ? 'No results found' : 'No fee has been deducted yet.'
 
   return (
     <div className="p-6">
@@ -182,18 +197,95 @@ export default function PaymentSummary() {
         </div>
       )}
 
-      <div className="mb-4 relative max-w-sm">
-        <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-        <input
-          className="w-full pl-9 pr-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-[#933d18] focus:ring-2 focus:ring-[#933d18]/15 bg-white"
-          placeholder="Search by name, admission no, enrollment no..."
-          value={search}
-          onChange={e => setSearch(e.target.value)}
-        />
+      {itemised && (
+        <div className="flex gap-1 mb-4 bg-gray-100 p-1 rounded-xl w-fit">
+          {[['all', 'All Deductions'], ['student', 'Student Wise']].map(([k, l]) => (
+            <button key={k} onClick={() => setView(k)}
+              className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all ${view === k ? 'bg-white text-[#933d18] shadow-sm border border-gray-200' : 'text-gray-500 hover:text-gray-700'}`}>
+              {l}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="mb-4 flex flex-wrap items-end gap-3">
+        <div className="relative w-full max-w-sm">
+          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+          <input
+            className="w-full pl-9 pr-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-[#933d18] focus:ring-2 focus:ring-[#933d18]/15 bg-white"
+            placeholder="Search by name, admission no, enrollment no..."
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+          />
+        </div>
+        {itemised && (
+          <>
+            <div className="w-40"><DateInput label="From Date" value={from} onChange={e => setFrom(e.target.value)} /></div>
+            <div className="w-40"><DateInput label="To Date" value={to} onChange={e => setTo(e.target.value)} /></div>
+            {(from || to) && (
+              <button onClick={() => { setFrom(''); setTo('') }} className="text-xs font-bold text-[#933d18] hover:underline pb-3">Clear dates</button>
+            )}
+          </>
+        )}
       </div>
 
       {loading ? (
         <div className="flex items-center justify-center py-20 text-gray-400 text-sm">Loading...</div>
+      ) : itemised && view === 'student' ? (
+        <Table>
+          <Thead>
+            <tr>
+              <Th>#</Th>
+              <Th>Student Name</Th>
+              <Th>Enrollment No</Th>
+              <Th>Program</Th>
+              {role === 'super_center' && <Th>Center</Th>}
+              <Th>Deductions</Th>
+              <Th>Total Deducted</Th>
+            </tr>
+          </Thead>
+          <Tbody>
+            {perStudent.length === 0 ? (
+              <Tr><Td colSpan={role === 'super_center' ? 7 : 6} className="text-center text-gray-400 py-12">{emptyText}</Td></Tr>
+            ) : (
+              <>
+                {perStudent.map(({ student: s, lines, total }, i) => (
+                  <Tr key={s.id}>
+                    <Td className="text-gray-400 text-xs w-10">{i + 1}</Td>
+                    <Td>
+                      <p className="font-semibold text-gray-900">{s.student_name || '—'}</p>
+                      {s.admission_number && <p className="font-mono text-[10px] text-[#933d18] mt-0.5">{s.admission_number}</p>}
+                    </Td>
+                    <Td>
+                      {s.enrollment_no
+                        ? <span className="font-mono text-xs font-bold text-emerald-700">{s.enrollment_no}</span>
+                        : <span className="text-xs text-gray-300">—</span>}
+                    </Td>
+                    <Td className="text-gray-500 text-xs min-w-[150px] whitespace-normal break-words">{s.programs?.program_name || '—'}</Td>
+                    {role === 'super_center' && <Td className="text-xs font-medium text-gray-700">{s.centers?.center_name || '—'}</Td>}
+                    <Td>
+                      <div className="space-y-1 min-w-[300px]">
+                        {lines.map(e => (
+                          <div key={e.id} className="flex items-center justify-between gap-4 text-xs whitespace-nowrap">
+                            <span className="text-gray-600">
+                              <span className="text-gray-400">{formatDate(e.created_at)}</span> · <b className="text-gray-700">{LEDGER_KIND_LABEL[e.kind] || e.kind}</b>{e.term ? ` ${e.term}` : ''}
+                            </span>
+                            <span className={`font-bold ${Number(e.amount) < 0 ? 'text-emerald-600' : 'text-gray-800'}`}>{money(e.amount)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </Td>
+                    <Td><span className={`text-sm font-black whitespace-nowrap ${total < 0 ? 'text-emerald-600' : 'text-red-600'}`}>{money(total)}</span></Td>
+                  </Tr>
+                ))}
+                <Tr>
+                  <Td colSpan={role === 'super_center' ? 6 : 5} className="text-right font-bold text-gray-700">Total Deducted · {perStudent.length} student{perStudent.length === 1 ? '' : 's'}</Td>
+                  <Td><span className="text-sm font-black text-red-700 whitespace-nowrap">{money(entriesTotal)}</span></Td>
+                </Tr>
+              </>
+            )}
+          </Tbody>
+        </Table>
       ) : itemised ? (
         <Table>
           <Thead>
@@ -211,7 +303,7 @@ export default function PaymentSummary() {
           <Tbody>
             {entries.length === 0 ? (
               <Tr><Td colSpan={role === 'super_center' ? 8 : 7} className="text-center text-gray-400 py-12">
-                {search ? 'No results found' : 'No fee has been deducted yet.'}
+                {emptyText}
               </Td></Tr>
             ) : (
               <>
@@ -250,7 +342,7 @@ export default function PaymentSummary() {
                 ))}
                 <Tr>
                   <Td colSpan={role === 'super_center' ? 7 : 6} className="text-right font-bold text-gray-700">Total Deducted</Td>
-                  <Td><span className="text-sm font-black text-red-700">− {fmt(entriesTotal)}</span></Td>
+                  <Td><span className="text-sm font-black text-red-700">{money(entriesTotal)}</span></Td>
                 </Tr>
               </>
             )}

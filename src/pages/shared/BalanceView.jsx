@@ -280,13 +280,20 @@ export default function BalanceView() {
     verified: r => r.status === 'verified',
     rejected: r => r.status === 'rejected',
   }
-  // The fee the centre paid to be set up. It never reached virtual_balance —
-  // it was taken as an admission coupon instead — so it is deliberately kept
-  // out of every figure above and appears only as a line in the history, which
-  // otherwise read "No recharge requests yet" for a centre that had in fact
-  // paid ₹15,000. Built from the centre's own row; there is no recharge request
-  // behind it and there should not be one.
-  const signupPayment = Number(center?.amount_paid || 0) > 0 ? {
+  // The fee the centre paid to be set up. When it was taken as an admission
+  // coupon it never reached virtual_balance, so it is kept out of every figure
+  // above and appears only as a line in the history, which otherwise read "No
+  // recharge requests yet" for a centre that had in fact paid ₹15,000. Built
+  // from the centre's own row.
+  //
+  // When it was put into the wallet there IS a recharge for it, and this line
+  // would show the same money a second time — so it is left out.
+  const signupAmount = Number(center?.amount_paid || 0)
+  const signupInWallet = requests
+    .filter(r => r.status === 'verified' && (/^center registration deposit$/i.test(String(r.notes || '').trim())
+      || (!!center?.utr_number && r.utr_number === center.utr_number)))
+    .reduce((s, r) => s + Number(r.amount || 0), 0)
+  const signupPayment = signupAmount > signupInWallet ? {
     id: '__signup__',
     amount: Number(center.amount_paid),
     utr_number: center.utr_number,
@@ -296,7 +303,9 @@ export default function BalanceView() {
     created_at: center.payment_paid_at || center.created_at,
     verified_at: center.payment_paid_at,
     status: center.payment_status === 'paid' ? 'verified' : (center.payment_status || 'pending'),
-    admin_remarks: 'Paid at registration — issued as an admission coupon, not added to the wallet.',
+    admin_remarks: signupInWallet > 0
+      ? `Paid at registration — ₹${signupInWallet.toLocaleString('en-IN')} of it was added to the wallet.`
+      : 'Paid at registration — issued as an admission coupon, not added to the wallet.',
     __signup: true,
   } : null
 

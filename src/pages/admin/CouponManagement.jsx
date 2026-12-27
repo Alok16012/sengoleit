@@ -10,7 +10,7 @@ import { Ticket, Wallet, Sparkles, Eye, EyeOff, ChevronDown, ChevronRight, Badge
 import CommissionWallet from '../../components/admin/CommissionWallet'
 import { fetchAllRows } from '../../utils/fetchAllRows'
 import { useAuth } from '../../context/AuthContext'
-import { fetchCouponUsers, couponKey } from '../../utils/couponUsers'
+import { fetchCouponUsers, fetchCodeCenters, couponKey } from '../../utils/couponUsers'
 import { previewLateCoupon, applyLateCoupon } from '../../utils/applyLateCoupon'
 
 function StatCard({ label, value, color = 'gray' }) {
@@ -81,7 +81,8 @@ export default function CouponManagement() {
   const [courseGenResult, setCourseGenResult] = useState(null) // { codes: [{id, coupon_code}], amount, qty, centerName, programName }
   const [viewStatus, setViewStatus] = useState('All')    // status tab inside the type panel
   const [genMode, setGenMode] = useState(false)          // inline generate form inside the panel
-  // Coupon code → the student (enrollment + name) it was used for.
+  // Coupon code → the student (enrollment + name) it was used for; approval
+  // code → the center (code + name).
   const [usedBy, setUsedBy] = useState({})
   const usedCell = c => (
     <div>
@@ -304,7 +305,7 @@ export default function CouponManagement() {
     setLoading(false)
   }
 
-  useEffect(() => { fetchData(); fetchCouponUsers().then(setUsedBy) }, [])
+  useEffect(() => { fetchData(); Promise.all([fetchCouponUsers(), fetchCodeCenters()]).then(([s, c]) => setUsedBy({ ...c, ...s })) }, [])
 
   // Every coupon the Pending tab works from. Fetched RAW — the sub-tab used to
   // be applied here, which made each sub-tab's count meaningless: the list was
@@ -1110,6 +1111,10 @@ export default function CouponManagement() {
                       ...(directType === 'course' ? [{ header: 'Course', value: c => programNameById[c.program_id] || '' }] : []),
                       { header: 'Amount', value: c => Number(c.face_value || 0),
                         pdfValue: c => `₹${Number(c.face_value || 0).toLocaleString('en-IN')}` },
+                      ...(isApprovalPanel ? [
+                        { header: 'Used For Center', value: c => ((c.is_used || c.used_at) && usedBy[couponKey(c)]?.name) || '' },
+                        { header: 'Center Code', value: c => ((c.is_used || c.used_at) && usedBy[couponKey(c)]?.enrollment) || '' },
+                      ] : []),
                       { header: 'Transaction ID', value: c => c.payment_txn_id || '' },
                       { header: showPanelPaymentDate ? 'Payment Date' : 'Generated On',
                         value: c => showPanelPaymentDate ? approvalPaymentDate(c) : (c.created_at ? formatDate(c.created_at) : '') },
@@ -1418,6 +1423,7 @@ export default function CouponManagement() {
                       <th className="px-5 py-3 text-xs font-semibold text-white uppercase tracking-wide">Super Center</th>
                       <th className="px-5 py-3 text-xs font-semibold text-white uppercase tracking-wide">Amount</th>
                       <th className="px-5 py-3 text-xs font-semibold text-white uppercase tracking-wide">Coupon Code</th>
+                      <th className="px-5 py-3 text-xs font-semibold text-white uppercase tracking-wide">Used For Center</th>
                       <th className="px-5 py-3 text-xs font-semibold text-white uppercase tracking-wide">Transaction ID</th>
                       <th className="px-5 py-3 text-xs font-semibold text-white uppercase tracking-wide">{showPanelPaymentDate ? 'Payment Date' : 'Generated On'}</th>
                       <th className="px-5 py-3 text-xs font-semibold text-white uppercase tracking-wide">Status</th>
@@ -1427,7 +1433,7 @@ export default function CouponManagement() {
                   </thead>
                   <tbody>
                     {panelList.length === 0 ? (
-                      <tr><td colSpan={9} className="px-4 py-12 text-center text-gray-400">
+                      <tr><td colSpan={10} className="px-4 py-12 text-center text-gray-400">
                         No {viewStatus !== 'All' ? viewStatus.toLowerCase() + ' ' : ''}approval codes {panelQ ? 'match your search.' : 'yet.'}
                       </td></tr>
                     ) : panelList.map((c, i) => {
@@ -1451,6 +1457,14 @@ export default function CouponManagement() {
                               <button onClick={() => navigator.clipboard?.writeText(c.coupon_code || c.id?.slice(0, 8).toUpperCase() || '')} title="Copy code"
                                 className="text-gray-300 hover:text-[#933d18] transition-colors"><Copy size={13} /></button>
                             </div>
+                          </td>
+                          <td className="px-5 py-3.5">
+                            {used && usedBy[couponKey(c)] ? (
+                              <>
+                                <p className="font-semibold text-gray-900 text-sm">{usedBy[couponKey(c)].name}</p>
+                                <span className="text-[10px] text-gray-400 font-mono">{usedBy[couponKey(c)].enrollment}</span>
+                              </>
+                            ) : <span className="text-gray-300">—</span>}
                           </td>
                           <td className="px-5 py-3.5 font-mono text-xs text-gray-700">{c.payment_txn_id || '—'}</td>
                           <td className="px-5 py-3.5 text-gray-400 text-xs">{showPanelPaymentDate ? approvalPaymentDate(c) : formatDate(c.created_at)}</td>

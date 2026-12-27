@@ -119,10 +119,11 @@ export default function CertificateApply({ student, token, onPendingDocs, onAppl
 
       {amount > 0 && (
         <>
-          <div className="grid grid-cols-2 gap-2">
+          {bank.length > 0 && <div className="grid grid-cols-2 gap-2">
             <Choice on={f.mode === 'QR'} onClick={() => setF(p => ({ ...p, mode: 'QR' }))} title="QR Code" text="Scan and pay by any UPI app" />
             <Choice on={f.mode === 'BANK'} onClick={() => setF(p => ({ ...p, mode: 'BANK' }))} title="Bank Account" text="Deposit or transfer to the account" />
-          </div>
+          </div>}
+          <p className="text-sm font-bold text-gray-900">Where to Pay</p>
           <div className="grid sm:grid-cols-[180px_1fr] gap-4">
             {f.mode === 'QR' ? (
               <div className="text-center">
@@ -131,8 +132,7 @@ export default function CertificateApply({ student, token, onPendingDocs, onAppl
               </div>
             ) : (
               <div className="bg-gray-50 rounded-xl p-3 text-xs space-y-2 h-fit">
-                {bank.length ? bank.map(([l, v]) => <p key={l}><span className="block text-gray-400">{l}</span><b className="text-gray-800 break-all">{v}</b></p>)
-                  : <p className="text-gray-500">The university has not added its bank account yet. Pay by QR code.</p>}
+                {bank.map(([l, v]) => <p key={l}><span className="block text-gray-400">{l}</span><b className="text-gray-800 break-all">{v}</b></p>)}
               </div>
             )}
             <div className="space-y-3">

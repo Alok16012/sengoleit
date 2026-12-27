@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { fetchCouponUsers, couponKey } from '../../utils/couponUsers'
+import { fetchCouponUsers, fetchCodeCenters, couponKey } from '../../utils/couponUsers'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../context/AuthContext'
@@ -25,7 +25,7 @@ export default function CouponView({ type = 'wallet' }) {
   const [hideTotal, setHideTotal] = useState(false)
   // Course name per programme id — Course Coupons are each for one course.
   const [programNames, setProgramNames] = useState({})
-  // Coupon code → the student it was used for.
+  // Coupon code → the student it was used for; approval code → the center.
   const [usedBy, setUsedBy] = useState({})
   // Approval-code activation modal
   const [actModal, setActModal] = useState(null)   // the coupon being activated
@@ -48,7 +48,7 @@ export default function CouponView({ type = 'wallet' }) {
               if (!rErr) setRequests(reqs || [])
             })
         }
-        if (type !== 'approval') fetchCouponUsers(data.id).then(setUsedBy)
+        ;(type === 'approval' ? fetchCodeCenters(data.id) : fetchCouponUsers(data.id)).then(setUsedBy)
         if (type === 'course') {
           supabase.from('programs').select('id, program_name')
             .then(({ data: pr }) => setProgramNames(Object.fromEntries((pr || []).map(p => [p.id, p.program_name]))))
@@ -272,11 +272,10 @@ export default function CouponView({ type = 'wallet' }) {
             ) : isApproval ? (
               <>
                 <Th>#</Th>
-                <Th>Center</Th>
                 <Th>Super Center</Th>
-                <Th>Type</Th>
                 <Th>Amount</Th>
                 <Th>Coupon Code</Th>
+                <Th>Used For Center</Th>
                 <Th>Transaction ID</Th>
                 <Th>{showPaymentDate ? 'Payment Date' : 'Generated On'}</Th>
                 <Th>Status</Th>
@@ -299,7 +298,7 @@ export default function CouponView({ type = 'wallet' }) {
         <Tbody>
           {filtered.length === 0 ? (
             <Tr>
-              <Td colSpan={unusedView ? 5 : isApproval ? 10 : isCourse ? 8 : 7} className="text-center text-gray-400 py-16">
+              <Td colSpan={unusedView ? 5 : isApproval ? 9 : isCourse ? 8 : 7} className="text-center text-gray-400 py-16">
                 <Ticket size={28} className="mx-auto mb-2 opacity-30" />
                 <p>No coupons found</p>
               </Td>
@@ -373,12 +372,6 @@ export default function CouponView({ type = 'wallet' }) {
                     <p className="font-semibold text-gray-900 text-sm">{center?.center_name || '—'}</p>
                     {center?.center_code && <span className="text-[10px] text-gray-400 font-mono">{center.center_code}</span>}
                   </Td>
-                  <Td className="text-gray-400">—</Td>
-                  <Td>
-                    <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${center?.center_type === 'super_center' ? 'bg-purple-50 text-purple-700' : 'bg-blue-50 text-blue-700'}`}>
-                      {center?.center_type === 'super_center' ? 'Super Center' : 'Center'}
-                    </span>
-                  </Td>
                   <Td className="font-bold text-gray-900">₹{Number(c.face_value || 0).toLocaleString('en-IN')}</Td>
                   <Td>
                     <div className="flex items-center gap-2">
@@ -386,6 +379,14 @@ export default function CouponView({ type = 'wallet' }) {
                       <button onClick={() => navigator.clipboard?.writeText(code)} title="Copy code"
                         className="text-gray-300 hover:text-[#933d18] transition-colors"><Copy size={13} /></button>
                     </div>
+                  </Td>
+                  <Td>
+                    {isUsed && usedBy[couponKey(c)] ? (
+                      <>
+                        <p className="font-semibold text-gray-900 text-sm">{usedBy[couponKey(c)].name}</p>
+                        <span className="text-[10px] text-gray-400 font-mono">{usedBy[couponKey(c)].enrollment}</span>
+                      </>
+                    ) : <span className="text-gray-300">—</span>}
                   </Td>
                   <Td className="font-mono text-xs text-gray-700">{c.payment_txn_id || '—'}</Td>
                   <Td className="text-gray-400 text-xs">{showPaymentDate ? (paymentDateFromTxn(c.payment_txn_id) ? formatDate(paymentDateFromTxn(c.payment_txn_id)) : (center?.payment_date ? formatDate(center.payment_date) : '—')) : formatDate(c.created_at)}</Td>

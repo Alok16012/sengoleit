@@ -14,7 +14,7 @@ export default function StudentApplyNow() {
     <div className="p-6 max-w-3xl space-y-4">
       <div>
         <h1 className="text-xl font-black text-gray-900">Apply Now</h1>
-        <p className="text-sm text-gray-500 mt-0.5">Apply for a certificate and pay its fee by QR code or bank deposit.</p>
+        <p className="text-sm text-gray-500 mt-0.5">Apply for a certificate and pay its fee by QR code.</p>
       </div>
       <div className="bg-white rounded-xl border border-gray-200 p-6">
         {token ? <CertificateApply student={student} token={token} onPendingDocs={() => setDocs(true)} />

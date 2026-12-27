@@ -24,4 +24,26 @@ export async function fetchCouponUsers(centerId) {
   return map
 }
 
+// Which center an approval code was used for: the center keeps the code as its
+// payment reference. Same shape as fetchCouponUsers(), the center code standing
+// in for the enrollment number.
+export async function fetchCodeCenters(superCenterId) {
+  const { data, error } = await fetchAllRows(() => {
+    let q = supabase.from('centers')
+      .select('id, center_name, center_code, utr_number, created_at')
+      .not('utr_number', 'is', null)
+      .order('created_at').order('id')
+    if (superCenterId) q = q.eq('super_center_id', superCenterId)
+    return q
+  })
+  if (error) return {}
+  const map = {}
+  for (const c of data || []) {
+    const code = String(c.utr_number).trim().toUpperCase()
+    // One code opens one center: the first it was used for.
+    if (code && !map[code]) map[code] = { name: c.center_name, enrollment: c.center_code || '' }
+  }
+  return map
+}
+
 export const couponKey = c => String(c?.coupon_code || c?.id?.slice(0, 8) || '').toUpperCase()
