@@ -30,6 +30,9 @@ function StatCard({ label, value, color = 'gray' }) {
 
 const STATUS_FILTERS = ['All', 'Unused', 'Used']
 
+// Same limit as admin_create_approval_codes().
+const MAX_APPROVAL_CODES = 100
+
 export default function CouponManagement() {
   const { may, mayTab } = useAuth()
   const [coupons, setCoupons] = useState([])
@@ -63,8 +66,9 @@ export default function CouponManagement() {
       : (['approval', 'discount', 'course', 'pending', 'wallet', 'commission'].find(k => mayTab('coupons', k)) ?? null))
   const [directCenterId, setDirectCenterId] = useState('')
   const [directAmount, setDirectAmount] = useState('')
+  const [directQty, setDirectQty] = useState('1')        // approval codes only
   const [directSaving, setDirectSaving] = useState(false)
-  const [directResult, setDirectResult] = useState(null) // { code, type, amount, centerName }
+  const [directResult, setDirectResult] = useState(null) // { codes: [], type, amount, centerName }
   // Course Coupon generation — cascading Super Center -> Center -> Course,
   // then Amount and Quantity (several at once, unlike the single-code flow
   // above). Free coupons, not wallet-funded — mirrors generateDirectCode.
@@ -143,8 +147,11 @@ export default function CouponManagement() {
   }
   function openDirect(type) {
     setDirectType(type)
+    // Approval codes belong to super centers; a center picked on another tab would hide them all.
+    if (type === 'approval') setCenterFilter('')
     setDirectCenterId('')
     setDirectAmount('')
+    setDirectQty('1')
     setDirectResult(null)
     setViewStatus('All')
     setGenMode(false)
@@ -155,6 +162,7 @@ export default function CouponManagement() {
     setDirectType(null)
     setDirectCenterId('')
     setDirectAmount('')
+    setDirectQty('1')
     setDirectResult(null)
     setViewStatus('All')
     setGenMode(false)
@@ -235,20 +243,25 @@ export default function CouponManagement() {
 
   async function generateDirectCode() {
     const amount = Math.round(Number(directAmount) || 0)
-    if (!directCenterId || amount < 1) return
+    const isApproval = directType === 'approval'
+    const qty = isApproval ? Math.round(Number(directQty) || 0) : 1
+    if (!directCenterId || amount < 1 || qty < 1 || qty > MAX_APPROVAL_CODES) return
     setDirectSaving(true)
     // Use SECURITY DEFINER RPC so the admin INSERT bypasses RLS without
     // ever loading a service-role key into the browser.
-    const { data: inserted, error } = await supabase.rpc('admin_create_single_coupon', {
-      p_center_id: directCenterId,
-      p_face_value: amount,
-      p_coupon_type: directType,
-    })
+    const { data, error } = isApproval
+      ? await supabase.rpc('admin_create_approval_codes', { p_center_id: directCenterId, p_face_value: amount, p_quantity: qty })
+      : await supabase.rpc('admin_create_single_coupon', { p_center_id: directCenterId, p_face_value: amount, p_coupon_type: directType })
     setDirectSaving(false)
-    if (error) { alert('Error generating code: ' + error.message); return }
+    if (error) {
+      alert(/admin_create_approval_codes|PGRST202|42883|schema cache/i.test(error.message || '')
+        ? 'Approval codes need a database update — nothing was created.\n\nPlease run add_approval_code_batch.sql in Supabase.'
+        : 'Error generating code: ' + error.message)
+      return
+    }
     const center = centers.find(c => c.id === directCenterId)
     setDirectResult({
-      code: inserted?.coupon_code || inserted?.id?.slice(0, 8).toUpperCase() || '—',
+      codes: (data || []).map(r => r.coupon_code),
       type: directType,
       amount,
       centerName: center?.center_name || '',
@@ -389,6 +402,7 @@ export default function CouponManagement() {
   // The type panel (Approval Code / Discounted Coupon / Course Coupon) — codes of one type with a status tab.
   const panelCoupons = directType ? coupons.filter(c => c.coupon_type === directType && scopeMatch(c)) : []
   const isApprovalPanel = directType === 'approval'
+  const directQtyNum = Math.max(Math.round(Number(directQty) || 0), 0)
   // Status matchers shared by the panel tabs + the list filter.
   //  Used     = code consumed to create a center
   //  Unused   = approval: verified/approved & available; discount: any not-used
@@ -595,6 +609,7 @@ export default function CouponManagement() {
             ))}
           </select>
         </div>
+        {directType !== 'approval' && (
         <div>
           <label className="block text-[11px] font-bold uppercase tracking-widest text-gray-400 mb-1">Center</label>
           <select
@@ -610,6 +625,7 @@ export default function CouponManagement() {
               ))}
           </select>
         </div>
+        )}
       </div>
 
       {/* ─────────── PENDING (Generate / Unused / Used) ─────────── */}
@@ -1086,11 +1102,11 @@ export default function CouponManagement() {
                     meta={[`Status: ${viewStatus}`, ...(panelQ ? [`Search: ${panelQ}`] : [])]}
                     columns={[
                       { header: 'Coupon Code', value: c => c.coupon_code || c.id?.slice(0, 8).toUpperCase() || '' },
-                      { header: 'Center', value: c => (c.centers?.center_type === 'super_center' ? '' : c.centers?.center_name || '') },
-                      { header: 'Center Code', value: c => c.centers?.center_code || '' },
+                      ...(isApprovalPanel ? [] : [{ header: 'Center', value: c => (c.centers?.center_type === 'super_center' ? '' : c.centers?.center_name || '') }]),
+                      { header: isApprovalPanel ? 'Super Center Code' : 'Center Code', value: c => c.centers?.center_code || '' },
                       { header: 'Super Center', value: c => (c.centers?.center_type === 'super_center'
                         ? c.centers?.center_name || '' : c.centers?.super_center?.center_name || '') },
-                      { header: 'Type', value: c => (c.centers?.center_type === 'super_center' ? 'Super Center' : 'Center') },
+                      ...(isApprovalPanel ? [] : [{ header: 'Type', value: c => (c.centers?.center_type === 'super_center' ? 'Super Center' : 'Center') }]),
                       ...(directType === 'course' ? [{ header: 'Course', value: c => programNameById[c.program_id] || '' }] : []),
                       { header: 'Amount', value: c => Number(c.face_value || 0),
                         pdfValue: c => `₹${Number(c.face_value || 0).toLocaleString('en-IN')}` },
@@ -1106,7 +1122,7 @@ export default function CouponManagement() {
                       } },
                     ]} />
                   {may('coupons.generate') && (
-                  <Button onClick={() => { setGenMode(true); setDirectResult(null); setDirectCenterId(''); setDirectAmount('') }}>
+                  <Button onClick={() => { setGenMode(true); setDirectResult(null); setDirectCenterId(''); setDirectAmount(''); setDirectQty('1') }}>
                     <Sparkles size={14} /> Generate New
                   </Button>
                   )}
@@ -1114,7 +1130,7 @@ export default function CouponManagement() {
                 <div className="relative">
                   <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
                   <input value={panelQ} onChange={e => setPanelQ(e.target.value)}
-                    placeholder={`Search ${directType === 'approval' ? 'approval codes' : 'coupons'} by code or center…`}
+                    placeholder={`Search ${directType === 'approval' ? 'approval codes' : 'coupons'} by code or ${directType === 'approval' ? 'super center' : 'center'}…`}
                     className="w-full pl-10 pr-3 py-2.5 border border-gray-200 rounded-xl text-sm bg-gray-50 focus:bg-white focus:outline-none focus:border-[#933d18] focus:ring-2 focus:ring-[#933d18]/10 transition-colors" />
                 </div>
               </>
@@ -1220,20 +1236,36 @@ export default function CouponManagement() {
                     directResult.type === 'approval' ? 'border-indigo-100 bg-indigo-50' : 'border-emerald-100 bg-emerald-50'
                   }`}>
                     <p className="text-[11px] font-bold uppercase tracking-widest text-gray-500">
-                      {directResult.type === 'approval' ? 'Approval Code' : 'Coupon Code'}
+                      {directResult.codes.length > 1 ? `${directResult.codes.length} Approval Codes Created` : directResult.type === 'approval' ? 'Approval Code' : 'Coupon Code'}
                     </p>
+                    {directResult.codes.length > 1 ? (
+                      <>
+                        <div className="mt-3 max-h-56 overflow-y-auto space-y-1.5">
+                          {directResult.codes.map(code => (
+                            <div key={code} className="flex items-center justify-between gap-2 bg-white border border-indigo-100 rounded-lg px-3 py-2">
+                              <span className="font-mono font-bold text-gray-900 tracking-wide">{code}</span>
+                              <button onClick={() => navigator.clipboard?.writeText(code)} title="Copy code"
+                                className="text-gray-400 hover:text-[#933d18] transition-colors"><Copy size={14} /></button>
+                            </div>
+                          ))}
+                        </div>
+                        <button onClick={() => navigator.clipboard?.writeText(directResult.codes.join('\n'))}
+                          className="mt-3 inline-flex items-center gap-1.5 text-xs font-bold text-[#933d18] hover:underline"><Copy size={13} /> Copy all codes</button>
+                      </>
+                    ) : (
                     <div className="flex items-center justify-center gap-2 mt-2">
-                      <span className="text-2xl font-black font-mono text-gray-900 tracking-wider">{directResult.code}</span>
-                      <button onClick={() => navigator.clipboard?.writeText(directResult.code)} title="Copy code"
+                      <span className="text-2xl font-black font-mono text-gray-900 tracking-wider">{directResult.codes[0] || '—'}</span>
+                      <button onClick={() => navigator.clipboard?.writeText(directResult.codes[0] || '')} title="Copy code"
                         className="text-gray-400 hover:text-[#933d18] transition-colors">
                         <Copy size={16} />
                       </button>
                     </div>
-                    <p className="text-sm text-gray-600 mt-2">₹{directResult.amount.toLocaleString('en-IN')} · {directResult.centerName}</p>
+                    )}
+                    <p className="text-sm text-gray-600 mt-2">₹{directResult.amount.toLocaleString('en-IN')}{directResult.codes.length > 1 ? ' each' : ''} · {directResult.centerName}</p>
                   </div>
                   <div className="flex gap-3">
                     {may('coupons.generate') && (
-                    <Button onClick={() => { setDirectResult(null); setDirectCenterId(''); setDirectAmount('') }} variant="outline" className="flex-1 justify-center">
+                    <Button onClick={() => { setDirectResult(null); setDirectCenterId(''); setDirectAmount(''); setDirectQty('1') }} variant="outline" className="flex-1 justify-center">
                       Generate Another
                     </Button>
                     )}
@@ -1243,29 +1275,40 @@ export default function CouponManagement() {
               ) : (
                 <>
                   <div>
-                    <label className="text-[11px] font-bold text-gray-500 uppercase tracking-wide">Center / Super Center</label>
+                    <label className="text-[11px] font-bold text-gray-500 uppercase tracking-wide">{isApprovalPanel ? 'Super Center' : 'Center / Super Center'}</label>
                     <select value={directCenterId} onChange={e => setDirectCenterId(e.target.value)}
                       className="mt-1 w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-[#933d18] focus:ring-2 focus:ring-[#933d18]/10 bg-white">
-                      <option value="">Select a center…</option>
-                      {centers.map(c => (
+                      <option value="">Select a {isApprovalPanel ? 'super center' : 'center'}…</option>
+                      {centers.filter(c => !isApprovalPanel || c.center_type === 'super_center').map(c => (
                         <option key={c.id} value={c.id}>
-                          {c.center_name}{c.center_code ? ` (${c.center_code})` : ''}{c.center_type === 'super_center' ? ' — Super Center' : ''}
+                          {c.center_name}{c.center_code ? ` (${c.center_code})` : ''}{!isApprovalPanel && c.center_type === 'super_center' ? ' — Super Center' : ''}
                         </option>
                       ))}
                     </select>
                   </div>
-                  <div>
-                    <label className="text-[11px] font-bold text-gray-500 uppercase tracking-wide">Amount (₹)</label>
-                    <input type="number" min="1" placeholder="E.g. 500 or 1000" value={directAmount} onChange={e => setDirectAmount(e.target.value)}
-                      className="mt-1 w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-[#933d18] focus:ring-2 focus:ring-[#933d18]/10 bg-white" />
+                  <div className={isApprovalPanel ? 'grid grid-cols-2 gap-3' : ''}>
+                    <div>
+                      <label className="text-[11px] font-bold text-gray-500 uppercase tracking-wide">Amount (₹)</label>
+                      <input type="number" min="1" placeholder="E.g. 500 or 1000" value={directAmount} onChange={e => setDirectAmount(e.target.value)}
+                        className="mt-1 w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-[#933d18] focus:ring-2 focus:ring-[#933d18]/10 bg-white" />
+                    </div>
+                    {isApprovalPanel && (
+                    <div>
+                      <label className="text-[11px] font-bold text-gray-500 uppercase tracking-wide">Quantity</label>
+                      <input type="number" min="1" max={MAX_APPROVAL_CODES} placeholder="E.g. 10" value={directQty} onChange={e => setDirectQty(e.target.value)}
+                        className="mt-1 w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-[#933d18] focus:ring-2 focus:ring-[#933d18]/10 bg-white" />
+                    </div>
+                    )}
                   </div>
                   <p className="text-xs text-gray-500">
-                    A single {directType === 'approval' ? 'approval code' : 'admission coupon'} will be created for the selected center with this amount.
+                    {isApprovalPanel
+                      ? `${directQtyNum} approval code${directQtyNum === 1 ? '' : 's'} of ₹${Math.round(Number(directAmount) || 0).toLocaleString('en-IN')} each will be created for the selected super center (up to ${MAX_APPROVAL_CODES} at once). Each code opens one center.`
+                      : 'A single admission coupon will be created for the selected center with this amount.'}
                   </p>
                   <div className="flex gap-3">
                     {may('coupons.generate') && (
-                    <Button onClick={generateDirectCode} disabled={directSaving || !directCenterId || Math.round(Number(directAmount) || 0) < 1} className="flex-1 justify-center">
-                      <Sparkles size={14} /> {directSaving ? 'Generating…' : 'Generate Code'}
+                    <Button onClick={generateDirectCode} disabled={directSaving || !directCenterId || Math.round(Number(directAmount) || 0) < 1 || (isApprovalPanel && (directQtyNum < 1 || directQtyNum > MAX_APPROVAL_CODES))} className="flex-1 justify-center">
+                      <Sparkles size={14} /> {directSaving ? 'Generating…' : isApprovalPanel && directQtyNum > 1 ? `Generate ${directQtyNum} Codes` : 'Generate Code'}
                     </Button>
                     )}
                     <Button variant="outline" onClick={() => setGenMode(false)} className="flex-1 justify-center">Cancel</Button>
@@ -1281,7 +1324,7 @@ export default function CouponManagement() {
                   <thead>
                     <tr className="bg-[#933d18] text-left">
                       <th className="px-5 py-3 text-xs font-semibold text-white uppercase tracking-wide">Code</th>
-                      <th className="px-5 py-3 text-xs font-semibold text-white uppercase tracking-wide">Center</th>
+                      <th className="px-5 py-3 text-xs font-semibold text-white uppercase tracking-wide">Super Center</th>
                       <th className="px-5 py-3 text-xs font-semibold text-white uppercase tracking-wide">Amount</th>
                       <th className="px-5 py-3 text-xs font-semibold text-white uppercase tracking-wide">Generated</th>
                       <th className="px-5 py-3 text-xs font-semibold text-white uppercase tracking-wide">Status</th>
@@ -1309,9 +1352,7 @@ export default function CouponManagement() {
                         </td>
                         <td className="px-5 py-3.5">
                           <p className="font-semibold text-gray-900 text-sm">{c.centers?.center_name || '—'}</p>
-                          {c.centers?.center_type === 'super_center'
-                            ? <span className="text-[10px] font-bold text-purple-600">Super Center</span>
-                            : c.centers?.center_code && <span className="text-[10px] text-gray-400 font-mono">{c.centers.center_code}</span>}
+                          {c.centers?.center_code && <span className="text-[10px] text-gray-400 font-mono">{c.centers.center_code}</span>}
                         </td>
                         <td className="px-5 py-3.5 font-bold text-gray-900 text-sm">₹{Number(c.face_value || 0).toLocaleString('en-IN')}</td>
                         <td className="px-5 py-3.5 text-gray-400 text-xs">{formatDate(c.created_at)}</td>
@@ -1374,9 +1415,7 @@ export default function CouponManagement() {
                   <thead>
                     <tr className="bg-[#933d18] text-left">
                       <th className="px-5 py-3 text-xs font-semibold text-white uppercase tracking-wide">#</th>
-                      <th className="px-5 py-3 text-xs font-semibold text-white uppercase tracking-wide">Center</th>
                       <th className="px-5 py-3 text-xs font-semibold text-white uppercase tracking-wide">Super Center</th>
-                      <th className="px-5 py-3 text-xs font-semibold text-white uppercase tracking-wide">Type</th>
                       <th className="px-5 py-3 text-xs font-semibold text-white uppercase tracking-wide">Amount</th>
                       <th className="px-5 py-3 text-xs font-semibold text-white uppercase tracking-wide">Coupon Code</th>
                       <th className="px-5 py-3 text-xs font-semibold text-white uppercase tracking-wide">Transaction ID</th>
@@ -1388,7 +1427,7 @@ export default function CouponManagement() {
                   </thead>
                   <tbody>
                     {panelList.length === 0 ? (
-                      <tr><td colSpan={11} className="px-4 py-12 text-center text-gray-400">
+                      <tr><td colSpan={9} className="px-4 py-12 text-center text-gray-400">
                         No {viewStatus !== 'All' ? viewStatus.toLowerCase() + ' ' : ''}approval codes {panelQ ? 'match your search.' : 'yet.'}
                       </td></tr>
                     ) : panelList.map((c, i) => {
@@ -1402,33 +1441,8 @@ export default function CouponManagement() {
                         <tr key={c.id} className={`border-b border-gray-50 hover:bg-gray-50 transition-colors ${i % 2 ? 'bg-gray-50/50' : ''}`}>
                           <td className="px-5 py-3.5 text-gray-400 text-xs">{i + 1}</td>
                           <td className="px-5 py-3.5">
-                            {/* A super-center-owned code (approval code) shows only in the Super Center column. */}
-                            {c.centers?.center_type === 'super_center' ? (
-                              <span className="text-gray-300">—</span>
-                            ) : (
-                              <>
-                                <p className="font-semibold text-gray-900 text-sm">{c.centers?.center_name || '—'}</p>
-                                {c.centers?.center_code && <span className="text-[10px] text-gray-400 font-mono">{c.centers.center_code}</span>}
-                              </>
-                            )}
-                          </td>
-                          <td className="px-5 py-3.5">
-                            {c.centers?.center_type === 'super_center' ? (
-                              <>
-                                <p className="font-medium text-gray-700 text-sm">{c.centers?.center_name || '—'}</p>
-                                {c.centers?.center_code && <span className="text-[10px] text-gray-400 font-mono">{c.centers.center_code}</span>}
-                              </>
-                            ) : (
-                              <>
-                                <p className="font-medium text-gray-700 text-sm">{c.centers?.super_center?.center_name || '—'}</p>
-                                {c.centers?.super_center?.center_code && <span className="text-[10px] text-gray-400 font-mono">{c.centers.super_center.center_code}</span>}
-                              </>
-                            )}
-                          </td>
-                          <td className="px-5 py-3.5">
-                            <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${c.centers?.center_type === 'super_center' ? 'bg-purple-50 text-purple-700' : 'bg-blue-50 text-blue-700'}`}>
-                              {c.centers?.center_type === 'super_center' ? 'Super Center' : 'Center'}
-                            </span>
+                            <p className="font-medium text-gray-700 text-sm">{c.centers?.center_name || '—'}</p>
+                            {c.centers?.center_code && <span className="text-[10px] text-gray-400 font-mono">{c.centers.center_code}</span>}
                           </td>
                           <td className="px-5 py-3.5 font-bold text-gray-900 text-sm">₹{Number(c.face_value || 0).toLocaleString('en-IN')}</td>
                           <td className="px-5 py-3.5">
