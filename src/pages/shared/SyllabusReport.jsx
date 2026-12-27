@@ -1,15 +1,21 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import PageHeader from '../../components/ui/PageHeader'
+import { SearchableSelect } from '../../components/ui/SearchSelect'
 import { BookMarked, Download, FileText } from 'lucide-react'
 import { formatDate } from '../../utils/formatDate'
+import { fetchAllRows } from '../../utils/fetchAllRows'
 
-// Read-only syllabus viewer for centers / super centers: pick a programme
-// (and optionally a session) and see the semester-wise papers the admin set
-// up on the Syllabus page, plus the course PDF if one was uploaded.
+// Read-only syllabus viewer for centers / super centers: pick a session, then
+// one of the programmes the admin has put a syllabus up for in that session,
+// and see its semester-wise papers plus the course PDF if one was uploaded.
 export default function SyllabusReport() {
   const [programs, setPrograms] = useState([])
   const [sessions, setSessions] = useState([])
+  // One { program_id, session_id } per syllabus row or PDF; no session_id =
+  // the syllabus is for every session. null until loaded.
+  const [published, setPublished] = useState(null)
+  const [failed, setFailed] = useState(false)
   const [programId, setProgramId] = useState('')
   const [sessionId, setSessionId] = useState('')
   const [rows, setRows] = useState([])
@@ -17,36 +23,56 @@ export default function SyllabusReport() {
   const [loading, setLoading] = useState(false)
 
   useEffect(() => {
-    supabase.from('programs').select('id, program_name').order('program_name')
-      .then(({ data }) => setPrograms(data || []))
     supabase.from('academic_sessions').select('id, session_name, status').order('start_date', { ascending: true, nullsFirst: false }).order('session_name')
       .then(({ data }) => setSessions((data || []).filter(s => (s.status || 'Active').toLowerCase() !== 'inactive')))
+    Promise.all([
+      fetchAllRows(() => supabase.from('programs').select('id, program_name, complete_duration').order('program_name').order('id')),
+      fetchAllRows(() => supabase.from('syllabus_subjects').select('program_id, session_id').order('id')),
+      fetchAllRows(() => supabase.from('course_syllabus_pdfs').select('program_id, session_id').order('id')),
+    ]).then(([p, subs, pdfs]) => {
+      setFailed(!!(p.error || subs.error || pdfs.error))
+      setPrograms(p.data)
+      setPublished([...subs.data, ...pdfs.data])
+    })
   }, [])
 
+  const inSession = r => !r.session_id || r.session_id === sessionId
+  const withSyllabus = new Set((published || []).filter(inSession).map(r => r.program_id))
+  const listed = sessionId ? programs.filter(p => withSyllabus.has(p.id)) : []
+  // Two courses can share a name (a 1-year and a 2-year Diploma in Hotel
+  // Management) — those carry their duration so they can be told apart.
+  const options = listed.map(p => {
+    const twin = listed.some(o => o.id !== p.id && o.program_name === p.program_name)
+    return { id: p.id, label: twin && p.complete_duration ? `${p.program_name} (${p.complete_duration})` : p.program_name }
+  })
+
+  function pickSession(id) {
+    setSessionId(id === 'all' ? '' : id)
+    setProgramId('')
+  }
+
   useEffect(() => {
-    if (!programId) { setRows([]); setPdfUrl(''); return }
+    if (!programId || !sessionId) return
+    let stale = false
     async function load() {
       setLoading(true)
-      let q = supabase.from('syllabus_subjects')
-        .select('id, semester, paper_no, subject_code, subject_name, exam_date, sort_order, session_id')
-        .eq('program_id', programId)
-        .order('sort_order', { ascending: true })
-      const { data } = await q
-      // Session-specific rows only for the chosen session; session-less rows always.
-      const all = data || []
-      setRows(sessionId ? all.filter(r => !r.session_id || r.session_id === sessionId) : all)
-
-      const { data: pdfs } = await supabase
-        .from('course_syllabus_pdfs')
-        .select('session_id, pdf_url')
-        .eq('program_id', programId)
-      const pdf = (sessionId && (pdfs || []).find(p => p.session_id === sessionId))
-        || (pdfs || []).find(p => !p.session_id)
-        || (pdfs || [])[0]
+      const [{ data }, { data: pdfs }] = await Promise.all([
+        supabase.from('syllabus_subjects')
+          .select('id, semester, paper_no, subject_code, subject_name, exam_date, sort_order, session_id')
+          .eq('program_id', programId)
+          .order('sort_order', { ascending: true }),
+        supabase.from('course_syllabus_pdfs').select('session_id, pdf_url').eq('program_id', programId),
+      ])
+      if (stale) return
+      // This session's rows, and the ones for every session.
+      setRows((data || []).filter(r => !r.session_id || r.session_id === sessionId))
+      // This session's PDF, else the all-sessions one — never another session's.
+      const pdf = (pdfs || []).find(p => p.session_id === sessionId) || (pdfs || []).find(p => !p.session_id)
       setPdfUrl(pdf?.pdf_url || '')
       setLoading(false)
     }
     load()
+    return () => { stale = true }
   }, [programId, sessionId])
 
   const bySem = rows.reduce((acc, r) => {
@@ -55,28 +81,18 @@ export default function SyllabusReport() {
     return acc
   }, {})
 
-  const selCls = 'px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#933d18]/30 bg-white'
-
   return (
     <div className="p-6 space-y-4 max-w-5xl">
       <PageHeader title="Syllabus" subtitle="Programme syllabus and curriculum — as published by the university" />
 
       <div className="flex items-end gap-3 flex-wrap">
-        <div>
-          <label className="block text-[11px] font-semibold text-gray-500 mb-1">Programme</label>
-          <select value={programId} onChange={e => setProgramId(e.target.value)} className={`${selCls} w-72`}>
-            <option value="">Select a programme…</option>
-            {programs.map(p => <option key={p.id} value={p.id}>{p.program_name}</option>)}
-          </select>
-        </div>
-        <div>
-          <label className="block text-[11px] font-semibold text-gray-500 mb-1">Session</label>
-          <select value={sessionId} onChange={e => setSessionId(e.target.value)} className={`${selCls} w-44`}>
-            <option value="">All Sessions</option>
-            {sessions.map(s => <option key={s.id} value={s.id}>{s.session_name}</option>)}
-          </select>
-        </div>
-        {pdfUrl && (
+        <SearchableSelect label="Session" allLabel="Select a session" minWidth={200}
+          value={sessionId || 'all'} onChange={pickSession}
+          options={sessions.map(x => ({ id: x.id, label: x.session_name }))} />
+        <SearchableSelect label="Programme" allLabel={sessionId ? 'Select a programme' : 'Select a session first'} minWidth={320}
+          disabled={!sessionId || !published} emptyText="Syllabus not found"
+          value={programId || 'all'} onChange={id => setProgramId(id === 'all' ? '' : id)} options={options} />
+        {programId && !loading && pdfUrl && (
           <a href={pdfUrl} target="_blank" rel="noreferrer"
             className="flex items-center gap-2 bg-[#933d18] hover:bg-[#7a3215] text-white px-4 py-2.5 rounded-xl font-bold text-sm transition-colors">
             <Download size={14} /> Syllabus PDF
@@ -84,18 +100,18 @@ export default function SyllabusReport() {
         )}
       </div>
 
-      {!programId ? (
-        <div className="bg-white rounded-xl border border-gray-200 p-12 text-center">
-          <BookMarked size={40} className="text-gray-200 mx-auto mb-3" />
-          <p className="text-gray-400">Pick a programme to see its syllabus.</p>
-        </div>
-      ) : loading ? (
+      {failed ? (
+        <Empty icon={FileText}>Could not load the syllabus. Please refresh the page.</Empty>
+      ) : !sessionId ? (
+        <Empty icon={BookMarked}>Pick a session, then a programme, to see its syllabus.</Empty>
+      ) : !published || loading ? (
         <div className="p-8 text-center text-gray-400">Loading...</div>
+      ) : options.length === 0 ? (
+        <Empty icon={FileText}>Syllabus not found for this session.</Empty>
+      ) : !programId ? (
+        <Empty icon={BookMarked}>Pick a programme to see its syllabus.</Empty>
       ) : rows.length === 0 && !pdfUrl ? (
-        <div className="bg-white rounded-xl border border-gray-200 p-12 text-center">
-          <FileText size={40} className="text-gray-200 mx-auto mb-3" />
-          <p className="text-gray-400">No syllabus has been published for this programme yet.</p>
-        </div>
+        <Empty icon={FileText}>Syllabus not found for this programme.</Empty>
       ) : (
         Object.entries(bySem).map(([sem, subs]) => (
           <div key={sem} className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
@@ -125,6 +141,15 @@ export default function SyllabusReport() {
           </div>
         ))
       )}
+    </div>
+  )
+}
+
+function Empty({ icon: Icon, children }) {
+  return (
+    <div className="bg-white rounded-xl border border-gray-200 p-12 text-center">
+      <Icon size={40} className="text-gray-200 mx-auto mb-3" />
+      <p className="text-gray-400">{children}</p>
     </div>
   )
 }

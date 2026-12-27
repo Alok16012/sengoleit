@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Search, ChevronDown, Check } from 'lucide-react'
 
 /* Searchable single-select dropdown. value 'all' = show everything. */
-export function SearchableSelect({ label, allLabel, value, onChange, options, minWidth = 170 }) {
+export function SearchableSelect({ label, allLabel, value, onChange, options, minWidth = 170, disabled = false, emptyText = 'No matches' }) {
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
   const ref = useRef(null)
@@ -22,8 +22,8 @@ export function SearchableSelect({ label, allLabel, value, onChange, options, mi
   return (
     <div ref={ref} className="relative" style={{ minWidth }}>
       <label className="block text-[11px] font-bold uppercase tracking-widest text-gray-400 mb-1">{label}</label>
-      <button type="button" onClick={() => setOpen(o => !o)}
-        className="w-full flex items-center justify-between gap-2 border border-gray-200 rounded-xl px-3 py-2.5 text-sm font-semibold text-gray-700 bg-white focus:outline-none focus:ring-2 focus:ring-[#933d18]/20">
+      <button type="button" onClick={() => setOpen(o => !o)} disabled={disabled}
+        className="w-full flex items-center justify-between gap-2 border border-gray-200 rounded-xl px-3 py-2.5 text-sm font-semibold text-gray-700 bg-white focus:outline-none focus:ring-2 focus:ring-[#933d18]/20 disabled:bg-gray-50 disabled:text-gray-400 disabled:cursor-not-allowed">
         <span className="truncate">{text}</span>
         <ChevronDown size={15} className={`shrink-0 text-gray-400 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
@@ -45,7 +45,7 @@ export function SearchableSelect({ label, allLabel, value, onChange, options, mi
                 <span className="truncate">{o.label}</span> {value === o.id && <Check size={14} className="shrink-0" />}
               </button>
             ))}
-            {filtered.length === 0 && <div className="px-3 py-3 text-xs text-gray-400 text-center">No matches</div>}
+            {filtered.length === 0 && <div className="px-3 py-3 text-xs text-gray-400 text-center">{emptyText}</div>}
           </div>
         </div>
       )}
