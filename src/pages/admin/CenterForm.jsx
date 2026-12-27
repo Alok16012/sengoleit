@@ -297,6 +297,9 @@ export default function CenterForm() {
       // Login ID & password are NOT created here. The center stays login-less until the
       // Account Department verifies it and generates the credentials (savePassword there).
       if (isEdit) delete payload.generated_password
+      // Nor the wallets: the form was loaded a while ago, and saving it would put
+      // back the balance of that moment over anything moved since.
+      if (isEdit) ['virtual_balance', 'coupon_wallet_balance', 'commission_balance'].forEach(k => delete payload[k])
       const fkFields = ['country_id', 'state_id', 'district_id', 'org_country_id', 'org_state_id', 'org_district_id', 'super_center_id']
       fkFields.forEach(k => {
         // FK columns can't take '' — on edit send null so the field can be cleared, on insert drop it

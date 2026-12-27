@@ -5,6 +5,8 @@ import PageHeader from '../../components/ui/PageHeader'
 import Input from '../../components/ui/Input'
 import Button from '../../components/ui/Button'
 
+const FIELDS = ['center_name', 'phone', 'address', 'bank_account_holder', 'bank_account_number', 'ifsc_code', 'bank_branch']
+
 export default function CenterSettings() {
   const { user } = useAuth()
   const [center, setCenter] = useState(null)
@@ -24,10 +26,12 @@ export default function CenterSettings() {
   async function handleSave(e) {
     e.preventDefault()
     setSaving(true)
-    const payload = { ...form }
-    delete payload.id; delete payload.created_at
-    await supabase.from('centers').update(payload).eq('id', center.id)
-    setSaving(false); setSuccess(true)
+    // Only what this form edits: the rest of the row is the university's.
+    const payload = Object.fromEntries(FIELDS.map(k => [k, form[k] ?? null]))
+    const { error } = await supabase.from('centers').update(payload).eq('id', center.id)
+    setSaving(false)
+    if (error) { alert('Could not save: ' + error.message); return }
+    setSuccess(true)
     setTimeout(() => setSuccess(false), 3000)
   }
 

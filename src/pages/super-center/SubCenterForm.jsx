@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams, useLocation } from 'react-router-dom'
-import { supabase, supabaseAdmin } from '../../lib/supabase'
+import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../context/AuthContext'
 import PageHeader from '../../components/ui/PageHeader'
 import Input, { Select, Textarea } from '../../components/ui/Input'
@@ -23,6 +23,11 @@ const STEPS = [
   { label: 'Payment',          icon: Wallet },
   { label: 'Documents',        icon: Upload },
 ]
+
+// Set by the university only — never sent back from this form.
+const OFFICE_FIELDS = ['virtual_balance', 'coupon_wallet_balance', 'commission_balance', 'fee_sharing', 'commission',
+  'entry_types', 'adm_sessions', 'staff_name', 'student_entry', 'is_staging', 'status', 'kyc_status',
+  'with_letter_price', 'without_letter_price', 'doc_verified_by', 'doc_verified_at']
 
 const emptyForm = {
   center_name: '', center_code: '', email: '', phone: '',
@@ -475,6 +480,9 @@ export default function SubCenterForm() {
     if (scId && data.center_id && data.center_id !== scId) {
       setCodeError('This approval code does not belong to your super center.'); return
     }
+    // Codes used before the database marked them carry only the center they made.
+    const { data: made } = await supabase.from('centers').select('id').eq('utr_number', data.coupon_code).limit(1)
+    if (made?.length) { setCodeError('This approval code has already been used to create a center.'); return }
     setCodeCoupon(data)
     setEntryMode('code')
     setStep(0)
@@ -502,6 +510,9 @@ export default function SubCenterForm() {
       const effectiveBase = hasCode ? Number(codeCoupon.face_value || 0) : basePrice
       const payload = { ...form, center_type: 'center', super_center_id: scId, base_fee: effectiveBase, payment_amount: effectiveBase }
       delete payload.id; delete payload.created_at; delete payload.updated_at
+      // An edit loads the whole row; these belong to the university, and an old
+      // wallet balance sent back would be refused by the database.
+      OFFICE_FIELDS.forEach(k => delete payload[k])
       // Offline payment recorded at creation: keep the amount/UTR/receipt and flag it for the
       // Account Dept to verify. If not paying now, drop those fields so the pay-link flow runs.
       if (hasCode) {
@@ -567,29 +578,15 @@ export default function SubCenterForm() {
         const { error: err } = await supabase.from('centers').update(payload).eq('id', id)
         if (err) throw err
       } else {
-        const { error: err } = await supabase.from('centers').insert(payload)
+        const { data: made, error: err } = await supabase.from('centers').insert(payload).select('id').single()
         if (err) throw err
-        // Mark the approval code used so it can't be reused. Guard on is_used
-        // so a retry doesn't matter.
+        // Marks the code used and deposits its amount into THIS super center's
+        // coupon wallet or spendable balance, together, in the database.
         if (hasCode && codeCoupon) {
-          await supabase.from('coupons')
-            .update({ is_used: true, used_at: new Date().toISOString() })
-            .eq('id', codeCoupon.id).eq('is_used', false).eq('is_disabled', false)
-          // Deposit the code's amount into THIS super center's own wallet — coupon
-          // wallet (mint coupons later) or the spendable balance, per the choice above.
-          const depositAmt = Math.round(Number(codeCoupon.face_value || 0))
-          if (depositAmt > 0) {
-            const db = supabaseAdmin || supabase
-            const { data: sc } = await db.from('centers')
-              .select('coupon_wallet_balance, virtual_balance').eq('id', scId).single()
-            if (depositType === 'wallet') {
-              const newBal = Math.round(Number(sc?.virtual_balance || 0)) + depositAmt
-              await db.from('centers').update({ virtual_balance: newBal }).eq('id', scId)
-            } else {
-              const newBal = Math.round(Number(sc?.coupon_wallet_balance || 0)) + depositAmt
-              await db.from('centers').update({ coupon_wallet_balance: newBal }).eq('id', scId)
-            }
-          }
+          const { error: codeErr } = await supabase.rpc('redeem_approval_code', {
+            p_coupon: codeCoupon.id, p_center: made.id, p_deposit: depositType === 'wallet' ? 'wallet' : 'coupon',
+          })
+          if (codeErr) alert('The center application was submitted, but the approval code amount could not be deposited:\n\n' + codeErr.message + '\n\nPlease contact the office. Do not submit the application again.')
         }
       }
       navigate(resubmit ? '/super-center/center-applications' : '/super-center/centers')
