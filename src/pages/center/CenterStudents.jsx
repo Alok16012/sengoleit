@@ -6,14 +6,14 @@ import { Table, Thead, Tbody, Th, Td, Tr } from '../../components/ui/Table'
 import PageHeader from '../../components/ui/PageHeader'
 import Button from '../../components/ui/Button'
 import { Plus, Search, Download, Send, PencilLine } from 'lucide-react'
-import { fetchReRegistrations, nextTerm, reRegBlocker } from '../../utils/reRegistration'
+import { courseComplete, fetchReRegistrations, nextTerm, reRegBlocker } from '../../utils/reRegistration'
 import { admitCardsForMany } from '../../utils/semesterAdmitCards'
 import ForwardStudentModal from '../../components/ForwardStudentModal'
 import { fetchDeclaredSemesters } from '../../utils/semesterResults'
 import { generateStudentPDF } from '../../utils/generateStudentPDF'
 import { resolveStudentDocUrls } from '../../utils/resolveStudentDocs'
 
-const STATUS_FILTERS = ['All', 'Pending', 'Reviewing', 'Document Verified', 'Account Section', 'Hold', 'Rejected', 'Admitted']
+const STATUS_FILTERS = ['All', 'Pending', 'Reviewing', 'Document Verified', 'Account Section', 'Hold', 'Rejected', 'Admitted', 'Course Complete']
 
 const STATUS_DISPLAY = {
   'Pending': 'Pending',
@@ -46,8 +46,10 @@ function stageOf(s) {
 
 // Match a student to the selected tab. 'Documents Verified' and 'Under Process
 // for Enrollment' are the same underlying state (doc-verified, at Account).
-function matchesFilter(s, filter) {
+function matchesFilter(s, filter, results) {
   if (filter === 'All') return true
+  // Every semester's result declared and passed — the admin list's own rule.
+  if (filter === 'Course Complete') return courseComplete(s, results)
   const st = stageOf(s)
   if (filter === 'Document Verified' || filter === 'Account Section') return st === 'Account Section'
   return st === filter
@@ -125,7 +127,7 @@ export default function CenterStudents() {
     // "Pending" must mean the same thing as the sidebar Pending Student List:
     // status Pending AND not yet forwarded to the Document Dept. A forwarded
     // pending student is "in process", so it drops out of this tab.
-    return matchSearch && matchesFilter(s, statusFilter)
+    return matchSearch && matchesFilter(s, statusFilter, results)
   })
 
   return (
