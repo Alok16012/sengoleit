@@ -400,7 +400,7 @@ const emptyForm = {
   // has already admitted.
   fee_sharing_pct: '', original_fee: '', center_share: '', university_payable: '',
   date_of_submission: '',
-  date_of_admission: '', entry_type: 'Regular',
+  date_of_admission: '', entry_type: 'External',
   session_id: '', mode_id: '', university_id: '',
   center_id: '', center_name: '',
   department_id: '', programme_id: '', course_code: '',
@@ -610,8 +610,8 @@ export default function StudentForm({ viewOnly = false }) {
   const allowedEntryTypes = ENTRY_TYPES.filter(t => (limits?.entry_types || []).includes(t))
   const [sessions, setSessions] = useState([])
   const allowedSessions = sessions.filter(s => (limits?.adm_sessions || []).includes(s.id)).map(s => s.id)
-  // A new entry starts on Regular. For a centre that may not admit Regular it
-  // moves to the first type it may — otherwise the form opened on Regular and
+  // A new entry starts on External. For a centre that may not admit External it
+  // moves to the first type it may — otherwise the form opened on External and
   // was saved that way unless someone changed it by hand.
   const firstEntryType = isEdit || !allowedEntryTypes.length || allowedEntryTypes.includes(form.entry_type) ? null : allowedEntryTypes[0]
   useEffect(() => {
