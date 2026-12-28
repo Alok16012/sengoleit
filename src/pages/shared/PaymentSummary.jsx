@@ -7,6 +7,8 @@ import { Search, Wallet, IndianRupee, Users } from 'lucide-react'
 import DateInput from '../../components/ui/DateInput'
 import { formatDate, localDay } from '../../utils/formatDate'
 import { fetchFeeLedger, LEDGER_KIND_LABEL } from '../../utils/feeLedger'
+import { fetchAllRows } from '../../utils/fetchAllRows'
+import { SearchableSelect } from '../../components/ui/SearchSelect'
 
 function StatCard({ label, value, sub, color = 'gray', icon: Icon }) {
   const colors = {
@@ -30,7 +32,12 @@ function StatCard({ label, value, sub, color = 'gray', icon: Icon }) {
 export default function PaymentSummary() {
   const { user, profile } = useAuth()
   const role = profile?.role || user?.user_metadata?.role || 'center'
-  const [data, setData] = useState([])
+  // The admin, and staff given this page: every center, not one of their own.
+  const office = role === 'admin' || role === 'staff'
+  const withCenter = office || role === 'super_center'
+  const [allData, setAllData] = useState([])
+  const [centerFilter, setCenterFilter] = useState('all')   // office only
+  const [loadError, setLoadError] = useState('')
   const [balance, setBalance] = useState(0)
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
@@ -40,16 +47,16 @@ export default function PaymentSummary() {
   const [myCenterId, setMyCenterId] = useState(null)
   // Deductions keyed by student id ({} = none, null = migration not run).
   const [ledger, setLedger] = useState({})
-  const [held, setHeld] = useState([])
+  const [allHeld, setAllHeld] = useState([])
   // Re-registration fees taken from the wallet for requests the university has
   // not decided yet. They are out of the wallet (so in the Wallet Summary's
   // Used Balance) but on no student's fee_collected until approval.
-  const [reRegHeld, setReRegHeld] = useState([])
+  const [allReRegHeld, setAllReRegHeld] = useState([])
 
   useEffect(() => {
     if (!user) return
-    if (role === 'admin') {
-      // Admin has no center — fetch all students directly.
+    if (office) {
+      // The office has no center — fetch all students directly.
       fetchPayments(null)
       return
     }
@@ -64,27 +71,25 @@ export default function PaymentSummary() {
 
   async function fetchPayments(centerId) {
     setLoading(true)
-    let centerIds = [centerId]
-    if (role === 'super_center' || role === 'admin') {
-      const { data: subCenters } = await supabase
-        .from('centers').select('id').eq('super_center_id', centerId)
-      centerIds = [centerId, ...(subCenters || []).map(c => c.id)]
+    let centerIds = null               // the office: every center
+    if (!office) {
+      centerIds = [centerId]
+      if (role === 'super_center') {
+        const { data: subCenters } = await supabase
+          .from('centers').select('id').eq('super_center_id', centerId)
+        centerIds = [centerId, ...(subCenters || []).map(c => c.id)]
+      }
     }
-    if (role === 'admin') {
-      // Admin sees every enrolled student — no center filter.
-      centerIds = null
-    }
-    const query = supabase
-      .from('students')
-      .select('id, student_name, admission_number, enrollment_no, fee_collected, status, created_at, programs(program_name), academic_sessions(session_name), centers(id, center_name, center_code)')
-    if (centerIds) query.in('center_id', centerIds)
-    const { data: students } = await supabase
-      .from('students')
-      .select('id, student_name, admission_number, enrollment_no, fee_collected, status, created_at, programs(program_name), academic_sessions(session_name), centers(id, center_name, center_code)')
-      .in('center_id', centerIds)
-      .eq('status', 'Approved')
-      .order('created_at', { ascending: false })
-    setData(students || [])
+    const { data: students, error: stErr } = await fetchAllRows(() => {
+      const query = supabase
+        .from('students')
+        .select('id, student_name, admission_number, enrollment_no, fee_collected, status, created_at, programs(program_name), academic_sessions(session_name), centers(id, center_name, center_code)')
+        .eq('status', 'Approved')
+      return (centerIds ? query.in('center_id', centerIds) : query)
+        .order('created_at', { ascending: false }).order('id')
+    })
+    setLoadError(stErr ? stErr.message : '')
+    setAllData(students || [])
     // Money taken from the wallet for students not approved yet (held at
     // forwarding) — part of the Wallet Summary's Used Balance, so it is shown
     // here too or the two pages never agree.
@@ -93,20 +98,29 @@ export default function PaymentSummary() {
       .gt('fee_held', 0).neq('status', 'Approved')
     if (centerIds) hq = hq.in('center_id', centerIds)
     const { data: heldRows } = await hq
-    setHeld(heldRows || [])
+    setAllHeld(heldRows || [])
     // held_at arrives with add_re_registration_hold.sql; without it nothing is
     // held at request time, so an error correctly means "none".
     let rq = supabase.from('re_registrations')
-      .select('id, fee_amount, to_term, requested_at, held_at, students(student_name, admission_number, enrollment_no, programs(program_name)), centers(id, center_name)')
+      .select('id, fee_amount, to_term, requested_at, held_at, students(student_name, admission_number, enrollment_no, programs(program_name)), centers(id, center_name, center_code)')
       .eq('status', 'Pending').not('held_at', 'is', null).gt('fee_amount', 0)
     if (centerIds) rq = rq.in('center_id', centerIds)
     const { data: rrRows, error: rrErr } = await rq
-    setReRegHeld(rrErr ? [] : (rrRows || []))
+    setAllReRegHeld(rrErr ? [] : (rrRows || []))
     // null = add_student_fee_ledger.sql not run — the page then falls back to
     // the old one-total-per-student view instead of an empty statement.
     setLedger(await fetchFeeLedger((students || []).map(s => s.id)))
     setLoading(false)
   }
+
+  // Everything below, the totals too, is of the chosen center.
+  const ofCenter = r => centerFilter === 'all' || r.centers?.id === centerFilter
+  const data = allData.filter(ofCenter)
+  const held = allHeld.filter(ofCenter)
+  const reRegHeld = allReRegHeld.filter(ofCenter)
+  const centerOptions = [...new Map([...allData, ...allHeld, ...allReRegHeld].filter(r => r.centers)
+    .map(r => [r.centers.id, r.centers])).values()]
+    .sort((a, b) => a.center_name.localeCompare(b.center_name))
 
   const filtered = data.filter(s =>
     `${s.student_name} ${s.enrollment_no} ${s.admission_number} ${s.programs?.program_name || ''}`.toLowerCase().includes(search.toLowerCase())
@@ -147,11 +161,15 @@ export default function PaymentSummary() {
 
   return (
     <div className="p-6">
-      <PageHeader title="Payment Summary" subtitle={role === 'admin'
+      <PageHeader title="Payment Summary" subtitle={office
         ? 'Fee deductions across all centers, itemised by kind'
         : itemised
           ? 'Every fee deduction from your wallet, itemised'
           : 'Fee deducted from your wallet for each enrolled student'} />
+
+      {loadError && (
+        <p className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">Could not load the payments: {loadError}</p>
+      )}
 
       <div className={`grid grid-cols-2 ${totalHeld > 0 ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-4 mt-4 mb-6`}>
         <StatCard label="Total Fee Deducted" value={fmt(totalCollected)} sub={`${data.length} enrolled student${data.length === 1 ? '' : 's'}`} color="green" icon={IndianRupee} />
@@ -159,13 +177,13 @@ export default function PaymentSummary() {
           <StatCard label="Held — Awaiting Approval" value={fmt(totalHeld)}
             sub={`${heldCount} request${heldCount === 1 ? '' : 's'} not approved yet`} color="amber" icon={IndianRupee} />
         )}
-        {role !== 'admin' && (
+        {!office && (
           <>
             <StatCard label="Enrolled Students" value={data.length} sub="fee collected" color="blue" icon={Users} />
             <StatCard label="Current Wallet Balance" value={fmt(balance)} sub="available to register more" color="gray" icon={Wallet} />
           </>
         )}
-        {role === 'admin' && (
+        {office && (
           <StatCard label="Centres" value={`${new Set(data.map(s => s.centers?.id).filter(Boolean)).size}`} sub={`${data.length} total students`} color="blue" icon={Users} />
         )}
       </div>
@@ -180,7 +198,7 @@ export default function PaymentSummary() {
             {held.map(s => (
               <div key={s.id} className="flex items-center justify-between gap-3 py-1.5 text-xs">
                 <span className="text-gray-800 font-semibold">{s.student_name}
-                  <span className="font-normal text-gray-400"> · {s.programs?.program_name || '—'}{role === 'admin' && s.centers?.center_name ? ` · ${s.centers.center_name}` : ''} · {s.status || 'Pending'}</span>
+                  <span className="font-normal text-gray-400"> · {s.programs?.program_name || '—'}{withCenter && s.centers?.center_name ? ` · ${s.centers.center_name}` : ''} · {s.status || 'Pending'}</span>
                 </span>
                 <span className="font-bold text-amber-700 whitespace-nowrap">{fmt(s.fee_held)}</span>
               </div>
@@ -188,7 +206,7 @@ export default function PaymentSummary() {
             {reRegHeld.map(r => (
               <div key={r.id} className="flex items-center justify-between gap-3 py-1.5 text-xs">
                 <span className="text-gray-800 font-semibold">{r.students?.student_name || '—'}
-                  <span className="font-normal text-gray-400"> · Re-Registration → {r.to_term || '—'}{role === 'admin' && r.centers?.center_name ? ` · ${r.centers.center_name}` : ''} · requested {formatDate(r.requested_at)}</span>
+                  <span className="font-normal text-gray-400"> · Re-Registration → {r.to_term || '—'}{withCenter && r.centers?.center_name ? ` · ${r.centers.center_name}` : ''} · requested {formatDate(r.requested_at)}</span>
                 </span>
                 <span className="font-bold text-amber-700 whitespace-nowrap">{fmt(r.fee_amount)}</span>
               </div>
@@ -218,6 +236,10 @@ export default function PaymentSummary() {
             onChange={e => setSearch(e.target.value)}
           />
         </div>
+        {office && (
+          <SearchableSelect label="Center" allLabel="All Centers" value={centerFilter} onChange={setCenterFilter}
+            options={centerOptions.map(c => ({ id: c.id, label: `${c.center_name}${c.center_code ? ` (${c.center_code})` : ''}` }))} minWidth={240} />
+        )}
         {itemised && (
           <>
             <div className="w-40"><DateInput label="From Date" value={from} onChange={e => setFrom(e.target.value)} /></div>
@@ -239,14 +261,14 @@ export default function PaymentSummary() {
               <Th>Student Name</Th>
               <Th>Enrollment No</Th>
               <Th>Program</Th>
-              {role === 'super_center' && <Th>Center</Th>}
+              {withCenter && <Th>Center</Th>}
               <Th>Deductions</Th>
               <Th>Total Deducted</Th>
             </tr>
           </Thead>
           <Tbody>
             {perStudent.length === 0 ? (
-              <Tr><Td colSpan={role === 'super_center' ? 7 : 6} className="text-center text-gray-400 py-12">{emptyText}</Td></Tr>
+              <Tr><Td colSpan={withCenter ? 7 : 6} className="text-center text-gray-400 py-12">{emptyText}</Td></Tr>
             ) : (
               <>
                 {perStudent.map(({ student: s, lines, total }, i) => (
@@ -262,7 +284,7 @@ export default function PaymentSummary() {
                         : <span className="text-xs text-gray-300">—</span>}
                     </Td>
                     <Td className="text-gray-500 text-xs min-w-[150px] whitespace-normal break-words">{s.programs?.program_name || '—'}</Td>
-                    {role === 'super_center' && <Td className="text-xs font-medium text-gray-700">{s.centers?.center_name || '—'}</Td>}
+                    {withCenter && <Td className="text-xs font-medium text-gray-700">{s.centers?.center_name || '—'}</Td>}
                     <Td>
                       <div className="space-y-1 min-w-[300px]">
                         {lines.map(e => (
@@ -279,7 +301,7 @@ export default function PaymentSummary() {
                   </Tr>
                 ))}
                 <Tr>
-                  <Td colSpan={role === 'super_center' ? 6 : 5} className="text-right font-bold text-gray-700">Total Deducted · {perStudent.length} student{perStudent.length === 1 ? '' : 's'}</Td>
+                  <Td colSpan={withCenter ? 6 : 5} className="text-right font-bold text-gray-700">Total Deducted · {perStudent.length} student{perStudent.length === 1 ? '' : 's'}</Td>
                   <Td><span className="text-sm font-black text-red-700 whitespace-nowrap">{money(entriesTotal)}</span></Td>
                 </Tr>
               </>
@@ -295,14 +317,14 @@ export default function PaymentSummary() {
               <Th>Student Name</Th>
               <Th>Enrollment No</Th>
               <Th>Program</Th>
-              {role === 'super_center' && <Th>Center</Th>}
+              {withCenter && <Th>Center</Th>}
               <Th>Deducted For</Th>
               <Th>Amount</Th>
             </tr>
           </Thead>
           <Tbody>
             {entries.length === 0 ? (
-              <Tr><Td colSpan={role === 'super_center' ? 8 : 7} className="text-center text-gray-400 py-12">
+              <Tr><Td colSpan={withCenter ? 8 : 7} className="text-center text-gray-400 py-12">
                 {emptyText}
               </Td></Tr>
             ) : (
@@ -323,7 +345,7 @@ export default function PaymentSummary() {
                         : <span className="text-xs text-gray-300">—</span>}
                     </Td>
                     <Td className="text-gray-500 text-xs min-w-[150px] whitespace-normal break-words">{e.student?.programs?.program_name || '—'}</Td>
-                    {role === 'super_center' && (
+                    {withCenter && (
                       <Td className="text-xs font-medium text-gray-700">{e.student?.centers?.center_name || '—'}</Td>
                     )}
                     <Td>
@@ -341,7 +363,7 @@ export default function PaymentSummary() {
                   </Tr>
                 ))}
                 <Tr>
-                  <Td colSpan={role === 'super_center' ? 7 : 6} className="text-right font-bold text-gray-700">Total Deducted</Td>
+                  <Td colSpan={withCenter ? 7 : 6} className="text-right font-bold text-gray-700">Total Deducted</Td>
                   <Td><span className="text-sm font-black text-red-700">{money(entriesTotal)}</span></Td>
                 </Tr>
               </>
@@ -358,14 +380,14 @@ export default function PaymentSummary() {
               <Th>Enrollment No</Th>
               <Th>Program</Th>
               <Th>Session</Th>
-              {role === 'super_center' && <Th>Center</Th>}
+              {withCenter && <Th>Center</Th>}
               <Th>Enrolled On</Th>
               <Th>Fee Deducted</Th>
             </tr>
           </Thead>
           <Tbody>
             {filtered.length === 0 ? (
-              <Tr><Td colSpan={role === 'super_center' ? 9 : 8} className="text-center text-gray-400 py-12">{search ? 'No results found' : 'No enrolled students yet — no fee has been deducted.'}</Td></Tr>
+              <Tr><Td colSpan={withCenter ? 9 : 8} className="text-center text-gray-400 py-12">{search ? 'No results found' : 'No enrolled students yet — no fee has been deducted.'}</Td></Tr>
             ) : (
               <>
                 {filtered.map((s, i) => (
@@ -384,7 +406,7 @@ export default function PaymentSummary() {
                     </Td>
                     <Td className="text-gray-500 text-xs min-w-[160px] whitespace-normal break-words">{s.programs?.program_name || '—'}</Td>
                     <Td className="text-gray-500 text-xs">{s.academic_sessions?.session_name || '—'}</Td>
-                    {role === 'super_center' && (
+                    {withCenter && (
                       <Td>
                         <p className="text-xs font-medium text-gray-700">{s.centers?.center_name || '—'}</p>
                         {s.centers?.id === myCenterId && (
@@ -401,7 +423,7 @@ export default function PaymentSummary() {
                   </Tr>
                 ))}
                 <Tr>
-                  <Td colSpan={role === 'super_center' ? 8 : 7} className="text-right font-bold text-gray-700">Total Deducted</Td>
+                  <Td colSpan={withCenter ? 8 : 7} className="text-right font-bold text-gray-700">Total Deducted</Td>
                   <Td><span className="text-sm font-black text-red-700">− {fmt(totalCollected)}</span></Td>
                 </Tr>
               </>

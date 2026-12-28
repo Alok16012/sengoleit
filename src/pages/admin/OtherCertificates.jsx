@@ -79,6 +79,28 @@ export default function OtherCertificates({ onCount }) {
           <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search student, center, UTR..."
             className="pl-9 pr-4 py-2.5 border border-gray-200 rounded-xl text-sm w-72 focus:outline-none focus:border-[#933d18] focus:ring-2 focus:ring-[#933d18]/15 bg-white" />
         </div>
+        <div className="ml-auto">
+          <ExportButtons title="Other Certificate" filename={`other-certificate-${tab}`} rows={list}
+            columns={[
+              { header: 'Student Name', value: a => a.students?.student_name || '' },
+              { header: 'Enrollment No', value: a => a.students?.enrollment_no || '' },
+              { header: 'Program', value: a => a.students?.programs?.program_name || '' },
+              { header: 'Center', value: a => a.centers?.center_name || '' },
+              { header: 'Certificate', value: certTitle },
+              { header: 'Issued On', value: a => (a.first_printed_at ? formatDate(a.first_printed_at) : '') },
+              { header: 'Amount', value: a => Number(a.amount) || 0, pdfValue: a => rupees(a.amount) },
+              { header: 'Discount', value: a => Number(a.discount) || 0, pdfValue: a => (Number(a.discount) > 0 ? rupees(a.discount) : '') },
+              { header: 'Coupon Code', value: a => a.coupon_code || '' },
+              { header: 'Paid By', value: a => a.paid_by || '' },
+              { header: 'Mode', value: modeText },
+              { header: 'UTR / Txn No', value: a => a.utr_number || '' },
+              { header: 'Payment Date', value: a => (a.paid_on ? formatDate(a.paid_on) : '') },
+              { header: 'Applied On', value: a => formatDate(a.created_at) },
+              { header: 'Applied By', value: a => a.applied_by },
+              { header: 'Status', value: a => a.status },
+              { header: 'Remarks', value: a => a.admin_remarks || '' },
+            ]} />
+        </div>
       </div>
       <Table stickyScroll>
         <Thead>
@@ -117,28 +139,6 @@ export default function OtherCertificates({ onCount }) {
           ))}
         </Tbody>
       </Table>
-      <div className="flex justify-end mt-4">
-        <ExportButtons title="Other Certificate" filename={`other-certificate-${tab}`} rows={list}
-          columns={[
-            { header: 'Student Name', value: a => a.students?.student_name || '' },
-            { header: 'Enrollment No', value: a => a.students?.enrollment_no || '' },
-            { header: 'Program', value: a => a.students?.programs?.program_name || '' },
-            { header: 'Center', value: a => a.centers?.center_name || '' },
-            { header: 'Certificate', value: certTitle },
-            { header: 'Issued On', value: a => (a.first_printed_at ? formatDate(a.first_printed_at) : '') },
-            { header: 'Amount', value: a => Number(a.amount) || 0, pdfValue: a => rupees(a.amount) },
-            { header: 'Discount', value: a => Number(a.discount) || 0, pdfValue: a => (Number(a.discount) > 0 ? rupees(a.discount) : '') },
-            { header: 'Coupon Code', value: a => a.coupon_code || '' },
-            { header: 'Paid By', value: a => a.paid_by || '' },
-            { header: 'Mode', value: modeText },
-            { header: 'UTR / Txn No', value: a => a.utr_number || '' },
-            { header: 'Payment Date', value: a => (a.paid_on ? formatDate(a.paid_on) : '') },
-            { header: 'Applied On', value: a => formatDate(a.created_at) },
-            { header: 'Applied By', value: a => a.applied_by },
-            { header: 'Status', value: a => a.status },
-            { header: 'Remarks', value: a => a.admin_remarks || '' },
-          ]} />
-      </div>
 
       <Modal isOpen={!!open} onClose={() => !busy && setOpen(null)} title="Verify Certificate Payment" size="lg">
         {open && (

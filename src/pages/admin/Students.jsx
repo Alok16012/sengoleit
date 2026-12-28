@@ -488,11 +488,11 @@ export default function Students() {
 
   async function fetchData() {
     setLoading(true)
-    const FULL = 'id, student_name, fathers_name, photo_url, tc_url, migration_url, signature_url, aadhar_url, aadhar_back_url, declaration_url, tenth_marksheet_url, twelfth_marksheet_url, enrollment_no, registration_no, admission_number, mobile_no, gender, date_of_birth, status, date_of_submission, date_of_admission, created_at, entry_type, semester_year, fee_collected, fee_held, coupon_discount, course_coupon_discount, fee_sharing_pct, is_hidden, center_id, programme_id, session_id, exam_forwarded_at, admit_card_released_at, exam_result_status, exam_result_obtained_marks, exam_result_total_marks, exam_result_marksheet_url, exam_result_declared_at, exam_result_remarks, programs(program_name, duration, complete_duration, semester_year), academic_sessions(session_name, start_date), centers(center_name, center_code, super_center_id, virtual_balance)'
+    const FULL = 'id, student_name, fathers_name, photo_url, tc_url, migration_url, signature_url, aadhar_url, aadhar_back_url, declaration_url, tenth_marksheet_url, twelfth_marksheet_url, enrollment_no, registration_no, admission_number, mobile_no, gender, date_of_birth, status, remarks, doc_verified_at, date_of_submission, date_of_admission, created_at, entry_type, semester_year, fee_collected, fee_held, coupon_discount, course_coupon_discount, fee_sharing_pct, is_hidden, center_id, programme_id, session_id, exam_forwarded_at, admit_card_released_at, exam_result_status, exam_result_obtained_marks, exam_result_total_marks, exam_result_marksheet_url, exam_result_declared_at, exam_result_remarks, programs(program_name, duration, complete_duration, semester_year), academic_sessions(session_name, start_date), centers(center_name, center_code, super_center_id, virtual_balance)'
     // Fallback for DBs where the exam-result / admit-card columns are not yet
     // created (run_all_migrations.sql not applied) — students still list; only
     // the admit-card / result actions stay inactive.
-    const MIN = 'id, student_name, fathers_name, photo_url, tc_url, migration_url, signature_url, aadhar_url, aadhar_back_url, declaration_url, tenth_marksheet_url, twelfth_marksheet_url, enrollment_no, registration_no, admission_number, mobile_no, gender, date_of_birth, status, date_of_submission, date_of_admission, created_at, entry_type, semester_year, fee_collected, fee_held, coupon_discount, course_coupon_discount, fee_sharing_pct, is_hidden, center_id, programme_id, session_id, exam_forwarded_at, programs(program_name, duration, complete_duration, semester_year), academic_sessions(session_name, start_date), centers(center_name, center_code, super_center_id, virtual_balance)'
+    const MIN = 'id, student_name, fathers_name, photo_url, tc_url, migration_url, signature_url, aadhar_url, aadhar_back_url, declaration_url, tenth_marksheet_url, twelfth_marksheet_url, enrollment_no, registration_no, admission_number, mobile_no, gender, date_of_birth, status, remarks, doc_verified_at, date_of_submission, date_of_admission, created_at, entry_type, semester_year, fee_collected, fee_held, coupon_discount, course_coupon_discount, fee_sharing_pct, is_hidden, center_id, programme_id, session_id, exam_forwarded_at, programs(program_name, duration, complete_duration, semester_year), academic_sessions(session_name, start_date), centers(center_name, center_code, super_center_id, virtual_balance)'
 
     // Last resort: no embedded joins at all. Programme / session / centre are
     // looked up separately and attached, so a join PostgREST refuses (an
@@ -763,6 +763,7 @@ export default function Students() {
     { header: 'Entered On', value: s => (s.created_at ? formatDate(s.created_at) : '') },
     { header: 'Form Date', value: s => (s.date_of_submission ? formatDate(s.date_of_submission) : '') },
     { header: 'Status', value: s => s.status || '' },
+    { header: 'Hold / Reject Reason', value: s => (s.status === 'Hold' || s.status === 'Rejected' ? s.remarks || '' : '') },
     { header: 'Courier', value: s => courierLabel(courier?.[s.id]) },
     { header: 'Re-Registration', value: s => (reReg?.[s.id] ? `${reReg[s.id].from_term} → ${reReg[s.id].to_term} · ${reReg[s.id].status}` : '') },
     ...(onRR ? [{ header: 'Center Wallet Balance', value: s => (s.centers ? Math.round(Number(s.centers.virtual_balance) || 0) : '') }] : []),
@@ -1230,6 +1231,17 @@ export default function Students() {
                     )}
                   </div>
                   <p className="text-xs text-gray-400 mt-0.5">{s.gender}{s.date_of_birth ? ` · ${formatDate(s.date_of_birth)}` : ''}</p>
+                  {/* Why: the remark written when it was put on hold or rejected. */}
+                  {!onRR && (s.status === 'Hold' || s.status === 'Rejected') && (
+                    <div className="mt-1 w-[220px] whitespace-normal text-[11px] leading-snug">
+                      {s.status === 'Hold' && (
+                        <p className={`font-semibold ${s.doc_verified_at ? 'text-indigo-500' : 'text-amber-600'}`}>
+                          {s.doc_verified_at ? 'With Account Dept.' : 'Sent back for correction'}
+                        </p>
+                      )}
+                      <p className="text-gray-600 whitespace-pre-line break-words">{s.remarks?.trim() || 'No reason was written'}</p>
+                    </div>
+                  )}
                 </Td>
                 <Td className="text-gray-500 font-mono text-xs">{s.enrollment_no || '—'}</Td>
                 <Td className="text-gray-500 text-xs min-w-[160px] whitespace-normal break-words">{s.programs?.program_name || '—'}</Td>

@@ -36,13 +36,27 @@ export default function AllPayments({ recharges, codes, centers }) {
 
   return (
     <>
-      <div className="flex gap-1 mb-4 bg-gray-100 p-1 rounded-xl w-fit max-w-full overflow-x-auto">
-        {tabs.map(([k, l]) => (
-          <button key={k} onClick={() => setTab(k)}
-            className={`px-4 py-2 rounded-lg text-sm font-semibold whitespace-nowrap transition-all ${tab === k ? 'bg-white text-[#933d18] shadow-sm border border-gray-200' : 'text-gray-500 hover:text-gray-700'}`}>
-            {l} <span className="ml-1 text-xs text-gray-400">({inTab(k).length})</span>
-          </button>
-        ))}
+      <div className="flex items-center justify-between gap-3 flex-wrap mb-4">
+        <div className="flex gap-1 bg-gray-100 p-1 rounded-xl w-fit max-w-full overflow-x-auto">
+          {tabs.map(([k, l]) => (
+            <button key={k} onClick={() => setTab(k)}
+              className={`px-4 py-2 rounded-lg text-sm font-semibold whitespace-nowrap transition-all ${tab === k ? 'bg-white text-[#933d18] shadow-sm border border-gray-200' : 'text-gray-500 hover:text-gray-700'}`}>
+              {l} <span className="ml-1 text-xs text-gray-400">({inTab(k).length})</span>
+            </button>
+          ))}
+        </div>
+        <ExportButtons title={`All Payment — ${label}`} filename={`all-payment-${tab}`} rows={rows}
+          meta={[`Total: ${money(total)}`, ...(q ? [`Search: ${search}`] : []), ...dateRangeText('Paid', range)]}
+          columns={[
+            { header: 'Payment', value: p => p.type },
+            { header: 'Center', value: p => p.center || '' },
+            { header: 'Center Code', value: p => p.code || '' },
+            { header: 'Super Center', value: p => p.superCenter || '' },
+            { header: 'Approved Amount', value: p => p.amount, pdfValue: p => money(p.amount) },
+            { header: 'UTR / Transaction ID', value: p => p.ref || '' },
+            { header: 'Payment Date', value: p => (p.date ? formatDate(p.date) : '') },
+            { header: 'Details', value: p => p.note || '' },
+          ]} />
       </div>
       <div className="flex flex-wrap items-end gap-3 mb-4">
         <div className="relative">
@@ -78,21 +92,7 @@ export default function AllPayments({ recharges, codes, centers }) {
           ))}
         </Tbody>
       </Table>
-      <div className="flex items-center justify-between gap-3 flex-wrap mt-4">
-        <p className="text-xs text-gray-500">Showing <b className="text-gray-700">{rows.length}</b> approved payments</p>
-        <ExportButtons title={`All Payment — ${label}`} filename={`all-payment-${tab}`} rows={rows}
-          meta={[`Total: ${money(total)}`, ...(q ? [`Search: ${search}`] : []), ...dateRangeText('Paid', range)]}
-          columns={[
-            { header: 'Payment', value: p => p.type },
-            { header: 'Center', value: p => p.center || '' },
-            { header: 'Center Code', value: p => p.code || '' },
-            { header: 'Super Center', value: p => p.superCenter || '' },
-            { header: 'Approved Amount', value: p => p.amount, pdfValue: p => money(p.amount) },
-            { header: 'UTR / Transaction ID', value: p => p.ref || '' },
-            { header: 'Payment Date', value: p => (p.date ? formatDate(p.date) : '') },
-            { header: 'Details', value: p => p.note || '' },
-          ]} />
-      </div>
+      <p className="text-xs text-gray-500 mt-4">Showing <b className="text-gray-700">{rows.length}</b> approved payments</p>
     </>
   )
 }

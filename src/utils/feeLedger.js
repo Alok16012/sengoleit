@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase'
+import { fetchAllRows } from './fetchAllRows'
 
 // One line per deduction from a centre's wallet, so the Payment Summary can
 // show WHAT a student's fee_collected is made of instead of one merged total.
@@ -27,14 +28,19 @@ export async function recordFeeDeduction({ studentId, centerId, amount, kind, te
 // the old one-total-per-student view instead of showing an empty statement.
 export async function fetchFeeLedger(studentIds) {
   if (!studentIds?.length) return {}
-  const { data, error } = await supabase
+  // A hundred students at a time, every page of each: the whole university is
+  // past both the longest URL and the 1000 rows one read returns.
+  const parts = []
+  for (let i = 0; i < studentIds.length; i += 100) parts.push(studentIds.slice(i, i + 100))
+  const reads = await Promise.all(parts.map(ids => fetchAllRows(() => supabase
     .from('student_fee_ledger')
     .select('id, student_id, center_id, amount, kind, term, note, created_at')
-    .in('student_id', studentIds)
+    .in('student_id', ids)
     .order('created_at', { ascending: false })
-  if (error) return null
+    .order('id'))))
+  if (reads.some(r => r.error)) return null
   const byStudent = {}
-  for (const r of data || []) (byStudent[r.student_id] ||= []).push(r)
+  for (const r of reads.flatMap(x => x.data)) (byStudent[r.student_id] ||= []).push(r)
   return byStudent
 }
 

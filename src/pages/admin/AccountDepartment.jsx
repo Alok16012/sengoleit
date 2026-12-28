@@ -1198,6 +1198,8 @@ export default function AccountDepartment() {
   // ---- Excel / PDF: whichever tab is open, exactly the rows it is showing ----
   const money = n => `₹${Number(n || 0).toLocaleString('en-IN')}`
   const centreType = c => (c?.center_type === 'super_center' ? 'Super Center' : 'Center')
+  // Held at the center's share already, or the whole fee of an older request.
+  const reRegFee = r => (r.held_at ? Number(r.fee_amount || 0) : Math.round(Number(r.fee_amount || 0) / 2))
   const EXPORTS = {
     students: {
       title: 'Student Applications', rows: studentsList,
@@ -1254,6 +1256,23 @@ export default function AccountDepartment() {
         { header: 'Remarks', value: r => r.admin_remarks || '' },
       ],
     },
+    re_registrations: reRegs && {
+      title: 'Re-Registrations', rows: reRegsList,
+      columns: [
+        { header: 'Student Name', value: r => r.students?.student_name || '' },
+        { header: 'Mobile', value: r => r.students?.mobile_no || '' },
+        { header: 'Enrollment No', value: r => r.students?.enrollment_no || '' },
+        { header: 'Center', value: r => r.centers?.center_name || '' },
+        { header: 'Program', value: r => r.students?.programs?.program_name || '' },
+        { header: 'From', value: r => r.from_term || '' },
+        { header: 'Re-Registering Into', value: r => r.to_term || '' },
+        { header: 'Fee', value: reRegFee, pdfValue: r => money(reRegFee(r)) },
+        { header: 'Requested On', value: r => (r.requested_at ? formatDate(r.requested_at) : '') },
+        { header: 'Status', value: r => r.status || '' },
+        { header: 'Decided On', value: r => (r.decided_at ? formatDate(r.decided_at) : '') },
+        { header: 'Remarks', value: r => r.remarks || '' },
+      ],
+    },
     approval_codes: {
       title: 'Approval Code Requests', rows: approvalReqsList,
       columns: [
@@ -1282,8 +1301,15 @@ export default function AccountDepartment() {
     }
     if (tab === 'recharges' && (rechargeFrom || rechargeTo)) m.push(`Date: ${rechargeFrom || '…'} to ${rechargeTo || '…'}`)
     if (tab === 'approval_codes' && approvalReqStatusFilter !== 'all') m.push(`Status: ${approvalReqStatusFilter}`)
+    if (tab === 're_registrations') m.push(`Status: ${reRegStatusFilter === 'pending' ? 'To Verify' : 'Decided'}`)
     return m
   }
+  // Beside the inner tabs: under a list of hundreds nobody found it.
+  const exportButtons = exportSpec && (
+    <ExportButtons title={exportSpec.title} rows={exportSpec.rows} columns={exportSpec.columns}
+      meta={exportMeta()}
+      filename={exportSpec.title.toLowerCase().replace(/\W+/g, '-')} />
+  )
 
   return (
     <div className="p-6">
@@ -1332,7 +1358,8 @@ export default function AccountDepartment() {
           {/* STUDENT APPLICATIONS TAB */}
           {tab === 'students' && (
             <>
-            <div className="flex gap-1 mb-4 bg-gray-100 p-1 rounded-xl w-fit">
+            <div className="flex items-center justify-between gap-3 flex-wrap mb-4">
+            <div className="flex gap-1 bg-gray-100 p-1 rounded-xl w-fit">
               {[
                 { key: 'pending',  label: 'To Verify', color: 'bg-indigo-500' },
                 { key: 'exam_pending', label: 'Pending for Exam', color: 'bg-amber-500' },
@@ -1352,6 +1379,8 @@ export default function AccountDepartment() {
                   )}
                 </button>
               ))}
+            </div>
+            {exportButtons}
             </div>
             <Table stickyScroll>
               <Thead>
@@ -1456,7 +1485,8 @@ export default function AccountDepartment() {
           {/* APPROVALS TAB (Center + Super Center) */}
           {(tab === 'approvals' || tab === 'super_approvals') && (
             <>
-            <div className="flex gap-1 mb-4 bg-gray-100 p-1 rounded-xl w-fit">
+            <div className="flex items-center justify-between gap-3 flex-wrap mb-4">
+            <div className="flex gap-1 bg-gray-100 p-1 rounded-xl w-fit">
               {[
                 { key: 'pending',  label: 'To Verify', color: 'bg-amber-500' },
                 { key: 'hold',     label: 'Hold',      color: 'bg-orange-500' },
@@ -1476,6 +1506,8 @@ export default function AccountDepartment() {
                   )}
                 </button>
               ))}
+            </div>
+            {exportButtons}
             </div>
             <Table stickyScroll>
               <Thead>
@@ -1580,7 +1612,8 @@ export default function AccountDepartment() {
           {/* RECHARGES TAB */}
           {tab === 'recharges' && (
             <>
-            <div className="flex gap-1 mb-4 bg-gray-100 p-1 rounded-xl w-fit">
+            <div className="flex items-center justify-between gap-3 flex-wrap mb-4">
+            <div className="flex gap-1 bg-gray-100 p-1 rounded-xl w-fit">
               {[
                 { key: 'pending',  label: 'To Verify', color: 'bg-amber-500' },
                 { key: 'hold',     label: 'Hold',      color: 'bg-indigo-500' },
@@ -1600,6 +1633,8 @@ export default function AccountDepartment() {
                   )}
                 </button>
               ))}
+            </div>
+            {exportButtons}
             </div>
             <div className="flex flex-wrap items-end gap-3 mb-4">
               <label className="flex flex-col gap-1">
@@ -1940,7 +1975,8 @@ export default function AccountDepartment() {
               </div>
             ) : (
             <>
-            <div className="flex gap-1 mb-4 bg-gray-100 p-1 rounded-xl w-fit">
+            <div className="flex items-center justify-between gap-3 flex-wrap mb-4">
+            <div className="flex gap-1 bg-gray-100 p-1 rounded-xl w-fit">
               {[
                 { key: 'pending', label: 'To Verify', count: pendingReRegs },
                 { key: 'decided', label: 'Decided', count: (reRegs || []).length - pendingReRegs },
@@ -1952,6 +1988,8 @@ export default function AccountDepartment() {
                   {f.label}{f.count > 0 && <span className="ml-1.5 text-xs text-gray-400">({f.count})</span>}
                 </button>
               ))}
+            </div>
+            {exportButtons}
             </div>
             <Table stickyScroll>
               <Thead>
@@ -1984,7 +2022,7 @@ export default function AccountDepartment() {
                     <Td className="text-gray-500 text-xs">{r.centers?.center_name || '—'}</Td>
                     <Td className="text-gray-500 text-xs">{r.students?.programs?.program_name || '—'}</Td>
                     <Td className="text-gray-700 text-xs font-semibold whitespace-nowrap">{r.from_term} → {r.to_term}</Td>
-                    <Td className="text-gray-700 text-sm font-bold">₹{(r.held_at ? Number(r.fee_amount || 0) : Math.round(Number(r.fee_amount || 0) / 2)).toLocaleString('en-IN')}</Td>
+                    <Td className="text-gray-700 text-sm font-bold">{money(reRegFee(r))}</Td>
                     <Td className="text-gray-500 text-xs whitespace-nowrap">{formatDate(r.requested_at)}</Td>
                     <Td>
                       <Badge status={r.status === 'Pending' ? 'pending' : r.status === 'Approved' ? 'approved' : 'rejected'}>{r.status}</Badge>
@@ -2016,7 +2054,8 @@ export default function AccountDepartment() {
           {/* APPROVAL CODE REQUESTS TAB */}
           {tab === 'approval_codes' && (
             <>
-            <div className="flex gap-1 mb-4 bg-gray-100 p-1 rounded-xl w-fit">
+            <div className="flex items-center justify-between gap-3 flex-wrap mb-4">
+            <div className="flex gap-1 bg-gray-100 p-1 rounded-xl w-fit">
               {[
                 { key: 'all',      label: 'All',       color: 'bg-gray-500' },
                 { key: 'used',     label: 'Used',      color: 'bg-blue-500' },
@@ -2038,6 +2077,8 @@ export default function AccountDepartment() {
                   )}
                 </button>
               ))}
+            </div>
+            {exportButtons}
             </div>
             <Table stickyScroll>
               <Thead>
@@ -2128,14 +2169,9 @@ export default function AccountDepartment() {
           {tab === 'all_payments' && <AllPayments recharges={recharges} codes={approvalReqs} centers={centers} />}
 
         {exportSpec && (
-          <div className="flex items-center justify-between gap-3 flex-wrap mt-4">
-            <p className="text-xs text-gray-500">
-              Showing <span className="font-bold text-gray-700">{exportSpec.rows?.length || 0}</span> {exportSpec.title.toLowerCase()}
-            </p>
-            <ExportButtons title={exportSpec.title} rows={exportSpec.rows} columns={exportSpec.columns}
-              meta={exportMeta()}
-              filename={exportSpec.title.toLowerCase().replace(/\W+/g, '-')} />
-          </div>
+          <p className="text-xs text-gray-500 mt-4">
+            Showing <span className="font-bold text-gray-700">{exportSpec.rows?.length || 0}</span> {exportSpec.title.toLowerCase()}
+          </p>
         )}
         </>
       )}
