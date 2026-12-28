@@ -30,7 +30,7 @@ export default function ResultConditions({ canEdit }) {
   const setSlab = (i, k, v) => setDraft(d => ({ ...d, slabs: d.slabs.map((s, j) => j === i ? { ...s, [k]: v } : s) }))
   async function saveRules() {
     const days = Number(draft.standard_days)
-    if (!(days >= 0)) return alert('Enter the number of days.')
+    if (String(draft.standard_days).trim() === '' || !Number.isInteger(days) || days < 0) return alert('Enter the number of days (0 = the same day).')
     const slabs = draft.slabs.map(s => ({
       from: Number(s.from) || 0, to: Number(s.to) || 0,
       multiplier: Number(s.multiplier) || 0, extra: Number(s.extra) || 0,
@@ -39,7 +39,8 @@ export default function ResultConditions({ canEdit }) {
       .filter(s => s.multiplier || s.extra)
       .sort((a, b) => b.from - a.from)
     if (slabs.some(s => s.from > s.to)) return alert('In every slab, "From day" must not be after "To day".')
-    if (slabs.some(s => s.to >= days)) return alert(`A slab must end before day ${days} — from day ${days} the result is free.`)
+    // A slab on or after the free day is kept but never charged (slabFor), so
+    // the days can be brought down to 0 and put back without losing it.
     setSaving(true)
     const row = { id: 1, standard_days: days, fee_base: draft.fee_base, slabs, updated_at: new Date().toISOString() }
     const { error } = await supabase.from('result_rules').upsert(row)
@@ -48,6 +49,9 @@ export default function ResultConditions({ canEdit }) {
     setDraft({ ...row, slabs: slabs.map(s => ({ ...s })) })
     alert('Result condition saved.')
   }
+
+  // From this day on the result is free, whatever a slab says.
+  const freeFrom = Number(draft?.standard_days) || 0
 
   if (!draft) return <p className="text-center text-gray-400 py-12 text-sm">Loading…</p>
 
@@ -75,8 +79,10 @@ export default function ResultConditions({ canEdit }) {
             </select>
           </div>
           <p className="text-xs text-gray-500 flex-1 min-w-[220px]">
-            From day <b>{draft.standard_days || 0}</b> after the form was submitted the result is declared at no charge. Earlier, it needs the fast-track charge of its slab:
-            <b> charge = multiplier × fee + extra</b>.
+            {freeFrom === 0
+              ? <>The result can be declared <b>the same day</b> the form is submitted, at no charge. No slab is charged.</>
+              : <>From day <b>{freeFrom}</b> after the form was submitted the result is declared at no charge. Earlier, it needs the fast-track charge of its slab:
+                <b> charge = multiplier × fee + extra</b>.</>}
           </p>
         </div>
 
@@ -99,7 +105,11 @@ export default function ResultConditions({ canEdit }) {
                   <td className="py-2 pr-3 w-32"><input type="number" min="0" value={s.to} disabled={!canEdit} onChange={e => setSlab(i, 'to', e.target.value)} className={inputCls} /></td>
                   <td className="py-2 pr-3 w-36"><input type="number" min="0" step="0.5" value={s.multiplier} disabled={!canEdit} onChange={e => setSlab(i, 'multiplier', e.target.value)} className={inputCls} /></td>
                   <td className="py-2 pr-3 w-36"><input type="number" min="0" value={s.extra} disabled={!canEdit} onChange={e => setSlab(i, 'extra', e.target.value)} className={inputCls} /></td>
-                  <td className="py-2 pr-3 text-xs text-gray-600">{slabLabel({ multiplier: Number(s.multiplier), extra: Number(s.extra) }, draft)}</td>
+                  <td className="py-2 pr-3 text-xs text-gray-600">{slabLabel({ multiplier: Number(s.multiplier), extra: Number(s.extra) }, draft)}
+                    {Number(s.from) >= freeFrom
+                      ? <p className="text-amber-700">Not charged — free from day {freeFrom}</p>
+                      : Number(s.to) >= freeFrom && <p className="text-amber-700">Charged up to day {freeFrom - 1} — free from day {freeFrom}</p>}
+                  </td>
                   <td className="py-2 text-right">
                     {canEdit && <button onClick={() => setDraft(d => ({ ...d, slabs: d.slabs.filter((_, j) => j !== i) }))} title="Remove slab" className="text-gray-300 hover:text-red-500"><Trash2 size={15} /></button>}
                   </td>
