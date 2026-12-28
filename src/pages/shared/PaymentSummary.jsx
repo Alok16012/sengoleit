@@ -5,7 +5,8 @@ import { Table, Thead, Tbody, Th, Td, Tr } from '../../components/ui/Table'
 import PageHeader from '../../components/ui/PageHeader'
 import { Search, Wallet, IndianRupee, Users } from 'lucide-react'
 import DateRange from '../../components/ui/DateRange'
-import { inDateRange } from '../../utils/dateRange'
+import ExportButtons from '../../components/ExportButtons'
+import { inDateRange, dateRangeText } from '../../utils/dateRange'
 import { formatDate } from '../../utils/formatDate'
 import { fetchFeeLedger, LEDGER_KIND_LABEL } from '../../utils/feeLedger'
 import { fetchAllRows } from '../../utils/fetchAllRows'
@@ -240,6 +241,33 @@ export default function PaymentSummary() {
             options={centerOptions.map(c => ({ id: c.id, label: `${c.center_name}${c.center_code ? ` (${c.center_code})` : ''}` }))} minWidth={240} />
         )}
         {itemised && <DateRange label="From Date" value={range} onChange={setRange} />}
+        {/* The open view: one row per deduction, or one per student. */}
+        <ExportButtons className="ml-auto" title={`Payment Summary${itemised ? (view === 'student' ? ' — Student Wise' : ' — All Deductions') : ''}`}
+          filename={`payment-summary${itemised && view === 'student' ? '-student-wise' : ''}`}
+          rows={!itemised ? filtered : view === 'student' ? perStudent : entries}
+          meta={[
+            ...(centerFilter !== 'all' ? [`Center: ${centerOptions.find(c => c.id === centerFilter)?.center_name || ''}`] : []),
+            ...(search.trim() ? [`Search: ${search.trim()}`] : []),
+            ...dateRangeText('Deducted', range),
+            `Total: ${fmt(itemised ? entriesTotal : filtered.reduce((t, s) => t + Number(s.fee_collected || 0), 0))}`,
+          ]}
+          columns={[
+            ...(itemised && view === 'all' ? [{ header: 'Date', value: e => formatDate(e.created_at) }] : []),
+            ...[['Student Name', s => s.student_name], ['Application No', s => s.admission_number], ['Enrollment No', s => s.enrollment_no], ['Program', s => s.programs?.program_name],
+              ...(withCenter ? [['Center', s => s.centers?.center_name]] : [])]
+              .map(([header, get]) => ({ header, value: r => get(itemised ? r.student : r) || '' })),
+            ...(!itemised ? [
+              { header: 'Fee Deducted', value: s => Number(s.fee_collected || 0), pdfValue: s => fmt(s.fee_collected) },
+            ] : view === 'student' ? [
+              { header: 'Deductions', value: g => g.lines.map(e => `${formatDate(e.created_at)} ${LEDGER_KIND_LABEL[e.kind] || e.kind}${e.term ? ` ${e.term}` : ''}: ${Number(e.amount)}`).join('; ') },
+              { header: 'Total Deducted', value: g => g.total, pdfValue: g => fmt(g.total) },
+            ] : [
+              { header: 'Deducted For', value: e => LEDGER_KIND_LABEL[e.kind] || e.kind },
+              { header: 'Term', value: e => e.term || '' },
+              // A refund is a minus figure.
+              { header: 'Amount', value: e => Number(e.amount || 0), pdfValue: e => fmt(e.amount) },
+            ]),
+          ]} />
       </div>
 
       {loading ? (

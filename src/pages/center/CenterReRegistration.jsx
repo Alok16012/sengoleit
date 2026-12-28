@@ -11,6 +11,9 @@ import { admitCardsForMany } from '../../utils/semesterAdmitCards'
 import { fetchDeclaredSemesters } from '../../utils/semesterResults'
 import { fetchExamEndDates, examEndDateFor } from '../../utils/examSettings'
 import { formatDate } from '../../utils/formatDate'
+import DateRange from '../../components/ui/DateRange'
+import ExportButtons from '../../components/ExportButtons'
+import { inDateRange, dateRangeText } from '../../utils/dateRange'
 
 // Re-Registration for the centre: every enrolled student in one place, with
 // the term they are in, the term they can move into, and where their request
@@ -38,6 +41,7 @@ export default function CenterReRegistration() {
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('due')
+  const [range, setRange] = useState({ from: '', to: '' })   // by the date column of the open tab
   const [reRegStudent, setReRegStudent] = useState(null)
   const [myCenterId, setMyCenterId] = useState(null)
   // Examination end dates, keyed `${session_id}:${semester}` — the gate that
@@ -60,7 +64,7 @@ export default function CenterReRegistration() {
     // Only enrolled students can re-register — the rest are still in admission.
     const { data: rows } = await supabase
       .from('students')
-      .select('id, student_name, enrollment_no, admission_number, mobile_no, gender, status, semester_year, fee_collected, coupon_discount, course_coupon_discount, fee_sharing_pct, center_id, programme_id, session_id, programs(program_name, duration, semester_year), academic_sessions(session_name)')
+      .select('id, student_name, enrollment_no, admission_number, mobile_no, gender, status, created_at, semester_year, fee_collected, coupon_discount, course_coupon_discount, fee_sharing_pct, center_id, programme_id, session_id, programs(program_name, duration, semester_year), academic_sessions(session_name)')
       .eq('center_id', centerId)
       .eq('status', 'Approved')
       .not('is_hidden', 'is', true)
@@ -79,15 +83,31 @@ export default function CenterReRegistration() {
 
   const stateOf = (s) => reRegState(s, { reReg, endDates, admitCards, results })
 
+  // A request waiting for the university goes by the day it was sent; every
+  // other tab by the day the student was entered.
+  const dateIn = (s, tab) => (tab === 'pending' ? reReg?.[s.id]?.requested_at : s.created_at)
+  const dateName = filter === 'pending' ? 'Requested' : 'Entered'
+  // The Status column in words, for the export.
+  const statusText = (s) => {
+    const st = stateOf(s), req = reReg?.[s.id]
+    if (st === 'pending') return 'Awaiting verification'
+    if (st === 'final') return `Final ${nextTerm(s).unit.toLowerCase()}`
+    if (st === 'waiting') return `Exams end ${formatDate(examEndDateFor(s, endDates))}`
+    if (st === 'blocked') return reRegBlocker(s, { admitCards, results, reReg })?.label || ''
+    if (reRegDone(s, req)) return `${req.to_term} verified`
+    return req?.status === 'Rejected' ? 'Last request rejected' : 'Not requested'
+  }
+
   const filtered = data.filter(s => {
     const hay = `${s.student_name} ${s.enrollment_no} ${s.admission_number} ${s.mobile_no}`.toLowerCase()
     if (search && !hay.includes(search.toLowerCase())) return false
+    if (!inDateRange(dateIn(s, filter), range)) return false
     if (filter === 'all') return true
     return stateOf(s) === filter
   })
 
   const counts = FILTERS.reduce((acc, f) => {
-    acc[f.key] = f.key === 'all' ? data.length : data.filter(s => stateOf(s) === f.key).length
+    acc[f.key] = data.filter(s => inDateRange(dateIn(s, f.key), range) && (f.key === 'all' || stateOf(s) === f.key)).length
     return acc
   }, {})
 
@@ -123,6 +143,24 @@ export default function CenterReRegistration() {
             </div>
           </div>
 
+          <div className="flex flex-wrap items-end gap-3 mb-4">
+            <DateRange label={`${dateName} From`} value={range} onChange={setRange} />
+            <ExportButtons className="ml-auto" title={`Re-Registration — ${FILTERS.find(f => f.key === filter).label}`} filename={`re-registration-${filter}`} rows={filtered}
+              meta={[...(search.trim() ? [`Search: ${search.trim()}`] : []), ...dateRangeText(dateName, range)]}
+              columns={[
+                { header: 'Student Name', value: s => s.student_name || '' },
+                { header: 'Mobile', value: s => s.mobile_no || '' },
+                { header: 'Enrollment No', value: s => s.enrollment_no || '' },
+                { header: 'Program', value: s => s.programs?.program_name || '' },
+                { header: 'Session', value: s => s.academic_sessions?.session_name || '' },
+                { header: `${dateName} On`, value: s => (dateIn(s, filter) ? formatDate(dateIn(s, filter)) : '') },
+                { header: 'Current Term', value: s => nextTerm(s).currentLabel || '' },
+                { header: 'Next Term', value: s => (nextTerm(s).atEnd ? '' : nextTerm(s).nextLabel) },
+                { header: 'Status', value: statusText },
+                ...(filter === 'pending' ? [{ header: 'Fee', value: s => Number(reReg?.[s.id]?.fee_amount || 0), pdfValue: s => money(reReg?.[s.id]?.fee_amount) }] : []),
+              ]} />
+          </div>
+
           <p className="text-[11px] text-gray-400 mb-3">
             A student becomes available once their current term is finished — its admit card issued and its result declared by the Examination Section. Raise the request here — for the next semester or for several together. The fee leaves your wallet when you send it: 100% of every semester whose Admit Card Issue Date has come, 50% of the others. The university's Account Dept then verifies it.
           </p>
@@ -138,6 +176,7 @@ export default function CenterReRegistration() {
                   <Th>Enrollment No</Th>
                   <Th>Program</Th>
                   <Th>Session</Th>
+                  <Th>{dateName} On</Th>
                   <Th>Current Term</Th>
                   <Th>Next Term</Th>
                   <Th>Status</Th>
@@ -146,7 +185,7 @@ export default function CenterReRegistration() {
               </Thead>
               <Tbody>
                 {filtered.length === 0 ? (
-                  <Tr><Td colSpan={9} className="text-center text-gray-400 py-12">No students here</Td></Tr>
+                  <Tr><Td colSpan={10} className="text-center text-gray-400 py-12">No students here</Td></Tr>
                 ) : filtered.map((s, i) => {
                   const t = nextTerm(s)
                   const st = stateOf(s)
@@ -161,6 +200,7 @@ export default function CenterReRegistration() {
                       <Td className="text-gray-500 font-mono text-xs">{s.enrollment_no || '—'}</Td>
                       <Td className="text-gray-500 text-xs">{s.programs?.program_name || '—'}</Td>
                       <Td className="text-gray-500 text-xs">{s.academic_sessions?.session_name || '—'}</Td>
+                      <Td className="text-gray-500 text-xs whitespace-nowrap">{dateIn(s, filter) ? formatDate(dateIn(s, filter)) : '—'}</Td>
                       <Td className="text-gray-700 text-xs font-semibold">{t.currentLabel}</Td>
                       <Td className="text-xs font-semibold">
                         {t.atEnd ? <span className="text-gray-300">—</span> : <span className="text-[#933d18]">{t.nextLabel}</span>}

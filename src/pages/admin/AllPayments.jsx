@@ -1,19 +1,21 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Table, Thead, Tbody, Th, Td, Tr } from '../../components/ui/Table'
 import ExportButtons from '../../components/ExportButtons'
 import DateRange from '../../components/ui/DateRange'
 import { Search } from 'lucide-react'
 import { approvedPayments } from '../../utils/allPayments'
 import { inDateRange, dateRangeText } from '../../utils/dateRange'
+import { fetchApplications } from '../../utils/certificates'
 import { formatDate } from '../../utils/formatDate'
 import { useAuth } from '../../context/AuthContext'
 
 const TABS = [
   ['all', 'All', null], ['recharge', 'Recharge', 'Recharge'],
   ['approval_code', 'Approval Code', 'Approval Code'], ['center_applications', 'Center Applications', 'Center Application'],
+  ['other_certificate', 'Other Certificate', 'Other Certificate'],
 ]
 const money = n => `₹${Number(n || 0).toLocaleString('en-IN')}`
-const TONE = { Recharge: 'bg-blue-50 text-blue-700', 'Approval Code': 'bg-emerald-50 text-emerald-700', 'Center Application': 'bg-purple-50 text-purple-700' }
+const TONE = { Recharge: 'bg-blue-50 text-blue-700', 'Approval Code': 'bg-emerald-50 text-emerald-700', 'Center Application': 'bg-purple-50 text-purple-700', 'Other Certificate': 'bg-amber-50 text-amber-700' }
 
 // Account Dept → All Payment: every approved payment, together or by kind.
 export default function AllPayments({ recharges, codes, centers }) {
@@ -23,7 +25,11 @@ export default function AllPayments({ recharges, codes, centers }) {
   const [search, setSearch] = useState('')
   const [range, setRange] = useState({ from: '', to: '' })
 
-  const all = approvedPayments({ recharges, codes, centers })
+  // Certificates paid for through Apply Now.
+  const [certificates, setCertificates] = useState([])
+  useEffect(() => { fetchApplications().then(({ data }) => setCertificates(data || [])) }, [])
+
+  const all = approvedPayments({ recharges, codes, centers, certificates })
   const q = search.trim().toLowerCase()
   const scoped = all.filter(p => inDateRange(p.date && `${p.date}T12:00:00`, range)
     && (!q || [p.center, p.code, p.superCenter, p.ref, p.note].filter(Boolean).join(' ').toLowerCase().includes(q)))
@@ -61,7 +67,7 @@ export default function AllPayments({ recharges, codes, centers }) {
       <div className="flex flex-wrap items-end gap-3 mb-4">
         <div className="relative">
           <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search center, code, UTR..."
+          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search center, student, UTR..."
             className="pl-9 pr-4 py-2.5 border border-gray-200 rounded-xl text-sm w-72 focus:outline-none focus:border-[#933d18] focus:ring-2 focus:ring-[#933d18]/15 bg-white" />
         </div>
         <DateRange label="Paid From" value={range} onChange={setRange} />

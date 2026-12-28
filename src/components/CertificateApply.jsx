@@ -1,13 +1,19 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ArrowLeft, ChevronRight, FileBadge } from 'lucide-react'
+import { ArrowLeft, ChevronRight, FileBadge, Printer } from 'lucide-react'
 import Button from './ui/Button'
 import Modal from './ui/Modal'
 import DateInput from './ui/DateInput'
 import { Labeled, FilePick, Choice, Notice, fieldCls } from './ui/FormBits'
 import { formatDate } from '../utils/formatDate'
 import {
-  fetchCertificateOptions, applyCertificate, uploadFile, rupees, todayLocal, DEFAULT_QR, DEFAULT_UPI,
+  fetchCertificateOptions, fetchCertificateForm, applyCertificate, uploadFile, rupees, todayLocal, DEFAULT_QR, DEFAULT_UPI,
 } from '../utils/certificates'
+import { formRows, printApplicationForm, DECLARATION } from '../utils/applicationForm'
+
+// The heading bar of the university's paper form.
+const Bar = ({ children, right }) => (
+  <div className="flex flex-wrap justify-between gap-x-3 bg-[#a06f12] text-white text-xs font-bold tracking-wide px-3 py-2 rounded-lg"><span>{children}</span>{right && <span>{right}</span>}</div>
+)
 
 const BLANK = { mode: 'QR', utr: '', paidBy: '', paidOn: '', remarks: '' }
 
@@ -23,15 +29,22 @@ export default function CertificateApply({ student, token, onPendingDocs, onAppl
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [done, setDone] = useState('')
+  // Provisional: the application form — the student's details, as on record,
+  // and the declaration.
+  const [form, setForm] = useState(null)
+  const [agreed, setAgreed] = useState(false)
 
   const studentId = student?.id
   const load = useCallback(() => fetchCertificateOptions({ student: { id: studentId }, token })
     .then(setInfo).catch(e => setErr(e.message)), [studentId, token])
   useEffect(() => { load() }, [load])
 
+  const printForm = () => { setErr(''); printApplicationForm({ student: { id: studentId }, token }).catch(e => setErr(e.message)) }
+
   const set = k => e => setF(p => ({ ...p, [k]: e.target.value }))
   const dup = pick?.key === 'DUPLICATE_MARKSHEET'
   const late = !!pick?.payment_due             // already issued: only its payment is entered
+  const asForm = pick?.key === 'PROVISIONAL' && !late
   const fee = Number(pick?.amount || 0) * (dup ? sems.length : 1)
   const couponsFor = key => (info?.coupons || []).filter(c => c.document === key)
   const coupons = pick ? couponsFor(pick.key) : []
@@ -41,12 +54,16 @@ export default function CertificateApply({ student, token, onPendingDocs, onAppl
   const pay = info?.payment || {}
 
   function open(item) {
-    setPick(item); setSems([]); setF(BLANK); setSlip(null); setCoupon(''); setErr(''); setDone('')
+    setPick(item); setSems([]); setF(BLANK); setSlip(null); setCoupon(''); setErr(''); setDone(''); setAgreed(false); setForm(null)
+    if (item.key === 'PROVISIONAL' && !item.payment_due) {
+      fetchCertificateForm({ student: { id: studentId }, token }).then(setForm).catch(e => setErr(e.message))
+    }
   }
 
   async function submit() {
     setErr('')
     if (dup && !sems.length) { setErr('Choose the semester whose marksheet is needed.'); return }
+    if (asForm && !agreed) { setErr('Tick the student declaration.'); return }
     if (amount > 0) {
       if (f.utr.trim().length < 6) { setErr('Enter the UTR / transaction number of the payment.'); return }
       if (!f.paidBy.trim()) { setErr('Enter the name the payment was made from.'); return }
@@ -71,6 +88,9 @@ export default function CertificateApply({ student, token, onPendingDocs, onAppl
     return (
       <div className="space-y-2">
         {done && <Notice tone="ok">{done}</Notice>}
+        {(info.items || []).some(i => i.key === 'PROVISIONAL' && i.application && i.application.status !== 'Rejected') && (
+          <Button variant="outline" size="sm" onClick={printForm}><Printer size={13} /> Provisional Application Form</Button>
+        )}
         {!info.complete && <Notice tone="warn">Certificates can be applied for once the course is complete — every semester's result declared and passed.</Notice>}
         {(info.items || []).map(i => {
           const a = i.application
@@ -115,6 +135,25 @@ export default function CertificateApply({ student, token, onPendingDocs, onAppl
           <span className="text-lg font-black text-[#933d18]">{amount > 0 || dup || discount > 0 ? rupees(amount) : 'Free'}</span>
         </span>
       </div>
+
+      {asForm && (
+        <>
+          <p className="text-center text-base font-black text-[#173553]">APPLICATION FOR PROVISIONAL CERTIFICATE</p>
+          <Bar>STUDENT AND ACADEMIC DETAILS</Bar>
+          {!form ? (!err && <p className="text-sm text-gray-400 text-center py-3">Loading…</p>) : (
+            <div className="grid sm:grid-cols-2 gap-x-6 text-sm">
+              {formRows(form).map(([l, v], i, all) => (
+                <div key={l} className={`flex gap-3 border-b border-gray-100 py-1.5 ${i === all.length - 1 || l === 'Programme / Course' ? 'sm:col-span-2' : ''}`}>
+                  <span className="w-44 shrink-0 text-xs text-gray-500 pt-0.5">{l}</span>
+                  <span className="font-semibold text-gray-900 break-words min-w-0">{v || <span className="text-gray-300">—</span>}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          <p className="text-[11px] text-gray-500">These details come from the student's record. If something is wrong, have it corrected before applying.</p>
+          <Bar right={`Provisional Certificate Fee: ${rupees(fee)}`}>PAYMENT DETAILS</Bar>
+        </>
+      )}
 
       {dup && (
         <div>
@@ -174,6 +213,15 @@ export default function CertificateApply({ student, token, onPendingDocs, onAppl
         </>
       )}
       <Labeled label="Remarks (optional)"><input className={fieldCls} value={f.remarks} onChange={set('remarks')} /></Labeled>
+      {asForm && (
+        <>
+          <Bar>STUDENT DECLARATION</Bar>
+          <label className="flex items-start gap-2 text-sm text-gray-700 cursor-pointer">
+            <input type="checkbox" className="accent-[#933d18] mt-1" checked={agreed} onChange={e => { setAgreed(e.target.checked); setErr('') }} />
+            <span>{DECLARATION}</span>
+          </label>
+        </>
+      )}
       {err && <Notice>{err}</Notice>}
       <div className="flex justify-end">
         <Button onClick={submit} disabled={busy}>{busy ? 'Submitting…' : late ? 'Submit Payment Detail' : 'Submit Application'}</Button>

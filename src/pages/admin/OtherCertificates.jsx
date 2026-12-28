@@ -1,22 +1,17 @@
 import { useEffect, useState } from 'react'
-import { supabase } from '../../lib/supabase'
 import { Table, Thead, Tbody, Th, Td, Tr } from '../../components/ui/Table'
 import Button from '../../components/ui/Button'
 import Modal from '../../components/ui/Modal'
 import ExportButtons from '../../components/ExportButtons'
 import { Notice, fieldCls } from '../../components/ui/FormBits'
 import { Search, CheckCircle, Eye } from 'lucide-react'
-import { fetchAllRows } from '../../utils/fetchAllRows'
+import { printApplicationForm } from '../../utils/applicationForm'
 import { formatDate } from '../../utils/formatDate'
-import { certTitle, paidAfterIssue, rupees, errorText, decideCertificate } from '../../utils/certificates'
+import { certTitle, paidAfterIssue, rupees, errorText, decideCertificate, fetchApplications } from '../../utils/certificates'
 import { useAuth } from '../../context/AuthContext'
 
 const TABS = [['pending', 'To Verify', 'Pending'], ['approved', 'Approved', 'Approved'], ['rejected', 'Rejected', 'Rejected']]
 const modeText = a => (a.payment_mode === 'BANK' ? 'Bank deposit' : a.payment_mode === 'QR' ? 'QR code' : Number(a.discount) > 0 ? 'Coupon' : 'No fee')
-
-const fetchApplications = () => fetchAllRows(() => supabase.from('certificate_applications')
-  .select('*, students(student_name, enrollment_no, mobile_no, programs(program_name)), centers(center_name, center_code)')
-  .order('created_at', { ascending: false }).order('id'))
 
 // Account Dept → Other Certificate: certificates applied for (Apply Now). The
 // payment is checked here; an approved one goes to Exam Section → Print → Other.
@@ -97,6 +92,8 @@ export default function OtherCertificates({ onCount }) {
               { header: 'Payment Date', value: a => (a.paid_on ? formatDate(a.paid_on) : '') },
               { header: 'Applied On', value: a => formatDate(a.created_at) },
               { header: 'Applied By', value: a => a.applied_by },
+              { header: 'Verify By', value: a => a.decided_by || '' },
+              { header: 'Verified On', value: a => (a.decided_at ? formatDate(a.decided_at) : '') },
               { header: 'Status', value: a => a.status },
               { header: 'Remarks', value: a => a.admin_remarks || '' },
             ]} />
@@ -104,24 +101,25 @@ export default function OtherCertificates({ onCount }) {
       </div>
       <Table stickyScroll>
         <Thead>
-          <tr><Th>#</Th><Th>Student</Th><Th>Enrollment No</Th><Th>Center</Th><Th>Certificate</Th><Th>Amount</Th><Th>Paid By</Th><Th>UTR / Txn No</Th><Th>Payment Date</Th><Th>Slip</Th><Th>Applied</Th><Th>{tab === 'pending' ? 'Action' : 'Decision'}</Th></tr>
+          <tr><Th>#</Th><Th>Student</Th><Th>Enrollment No</Th><Th>Center</Th><Th>Certificate</Th><Th>Amount</Th><Th>Paid By</Th><Th>UTR / Txn No</Th><Th>Payment Date</Th><Th>Slip</Th><Th>Applied</Th>{tab !== 'pending' && <Th>{tab === 'rejected' ? 'Rejected By' : 'Verify By'}</Th>}<Th>{tab === 'pending' ? 'Action' : 'Status'}</Th></tr>
         </Thead>
         <Tbody>
           {list.length === 0 ? (
-            <Tr><Td colSpan={12} className="text-center text-gray-400 py-12">{q ? 'Nothing matches your search' : tab === 'pending' ? 'No certificate application is waiting' : 'Nothing here yet'}</Td></Tr>
+            <Tr><Td colSpan={13} className="text-center text-gray-400 py-12">{q ? 'Nothing matches your search' : tab === 'pending' ? 'No certificate application is waiting' : 'Nothing here yet'}</Td></Tr>
           ) : list.map((a, i) => (
             <Tr key={a.id}>
               <Td className="text-gray-400 text-xs w-10">{i + 1}</Td>
               <Td><p className="font-semibold text-gray-900">{a.students?.student_name || '—'}</p><p className="text-xs text-gray-400">{a.students?.mobile_no || ''}</p></Td>
               <Td className="font-mono text-xs text-gray-500">{a.students?.enrollment_no || '—'}</Td>
               <Td><p className="text-xs text-gray-700">{a.centers?.center_name || '—'}</p>{a.centers?.center_code && <p className="text-[11px] text-gray-400">{a.centers.center_code}</p>}</Td>
-              <Td className="font-semibold text-gray-800 whitespace-nowrap"><p>{certTitle(a)}</p>{paidAfterIssue(a) && <p className="text-[11px] font-normal text-emerald-700">Already issued {formatDate(a.first_printed_at)}</p>}</Td>
+              <Td className="font-semibold text-gray-800 whitespace-nowrap"><p>{certTitle(a)}</p>{paidAfterIssue(a) && <p className="text-[11px] font-normal text-emerald-700">Already issued {formatDate(a.first_printed_at)}</p>}{a.certificate === 'PROVISIONAL' && <button type="button" onClick={() => printApplicationForm({ student: { id: a.student_id } }, a.id).catch(e => setErr(e.message))} className="text-[11px] font-semibold text-[#933d18] underline">Application Form</button>}</Td>
               <Td className="font-bold text-gray-900 whitespace-nowrap">{Number(a.amount) > 0 ? rupees(a.amount) : Number(a.discount) > 0 ? rupees(0) : 'Free'}{Number(a.discount) > 0 && <p className="text-[11px] font-normal text-emerald-700">{rupees(a.discount)} off · {a.coupon_code}</p>}</Td>
               <Td className="text-xs text-gray-600"><p>{a.paid_by || '—'}</p><p className="text-gray-400">{modeText(a)}</p></Td>
               <Td className="font-mono text-xs text-gray-700">{a.utr_number || '—'}</Td>
               <Td className="text-xs text-gray-500 whitespace-nowrap">{a.paid_on ? formatDate(a.paid_on) : '—'}</Td>
               <Td>{a.slip_url ? <a href={a.slip_url} target="_blank" rel="noreferrer" className="text-[#933d18] text-xs font-semibold underline">View</a> : <span className="text-gray-300 text-xs">—</span>}</Td>
               <Td className="text-xs text-gray-500 whitespace-nowrap"><p>{formatDate(a.created_at)}</p><p className="text-gray-400">by {a.applied_by}</p></Td>
+              {a.status !== 'Pending' && <Td className="text-xs"><p className="font-semibold text-gray-700">{a.decided_by || '—'}</p><p className="text-gray-400 whitespace-nowrap">{formatDate(a.decided_at)}</p></Td>}
               <Td>
                 {a.status === 'Pending' ? (
                   <Button size="sm" onClick={() => { setOpen(a); setRemarks(''); setModalErr('') }}>
@@ -129,7 +127,7 @@ export default function OtherCertificates({ onCount }) {
                   </Button>
                 ) : (
                   <div className="text-xs text-gray-500 max-w-[200px] whitespace-normal">
-                    <p>{formatDate(a.decided_at)}{a.decided_by ? ` · ${a.decided_by}` : ''}</p>
+                    {a.status === 'Rejected' && <p className="text-red-600 font-semibold">Rejected</p>}
                     {a.status === 'Approved' && <p className={a.print_count > 0 ? 'text-emerald-700 font-semibold' : 'text-amber-700 font-semibold'}>{a.print_count > 0 ? `Printed ${formatDate(a.first_printed_at)}` : 'Waiting in Print'}</p>}
                     {a.admin_remarks && <p className="text-gray-400">{a.admin_remarks}</p>}
                   </div>

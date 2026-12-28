@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabase'
 import { formatDate } from './formatDate'
+import { fetchAllRows } from './fetchAllRows'
 
 // Certificate applications (Apply Now) and Pending Documents. Who may apply and
 // what for is decided in the database (add_certificates_and_pending_documents.sql);
@@ -68,12 +69,18 @@ async function call(fn, args) {
 const who = ({ student, token }) => (token ? { p_token: token } : { p_student: student.id })
 
 export const fetchCertificateOptions = (w) => call('certificate_options', who(w))
+// What the Provisional application form carries (add_certificate_application_form.sql).
+export const fetchCertificateForm = (w, application) => call('certificate_form', { ...who(w), ...(application ? { p_application: application } : {}) })
 export const applyCertificate = (w, f) => call('certificate_apply', {
   ...who(w), p_certificate: f.certificate, p_semesters: f.semesters?.length ? f.semesters : null,
   p_mode: f.mode || null, p_utr: f.utr || null, p_paid_by: f.paidBy || null, p_paid_on: f.paidOn || null,
   p_slip: f.slip || null, p_remarks: f.remarks || null,
   ...(f.coupon ? { p_coupon: f.coupon } : {}),
 })
+// Every application, newest first (admin and Account Dept. staff).
+export const fetchApplications = () => fetchAllRows(() => supabase.from('certificate_applications')
+  .select('*, students(student_name, enrollment_no, mobile_no, programs(program_name)), centers(center_name, center_code, super_center:super_center_id(center_name, center_code))')
+  .order('created_at', { ascending: false }).order('id'))
 export const decideCertificate = (id, approve, remarks) => call('certificate_decide', { p_id: id, p_approve: approve, p_remarks: remarks || null })
 export const recordCertificatePrints = (ids, job) => call('certificate_record_prints', { p_ids: ids, p_job: job || null })
 

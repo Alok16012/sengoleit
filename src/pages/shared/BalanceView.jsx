@@ -9,7 +9,10 @@ import Modal from '../../components/ui/Modal'
 import Input from '../../components/ui/Input'
 import DateInput from '../../components/ui/DateInput'
 import { Wallet, Plus, Upload, RefreshCw, AlertCircle, CheckCircle2, Pencil, TrendingDown, Ticket } from 'lucide-react'
+import DateRange from '../../components/ui/DateRange'
+import ExportButtons from '../../components/ExportButtons'
 import { formatDate } from '../../utils/formatDate'
+import { inDateRange, dateRangeText } from '../../utils/dateRange'
 
 export default function BalanceView() {
   const { user } = useAuth()
@@ -17,6 +20,7 @@ export default function BalanceView() {
   const [centerErr, setCenterErr] = useState('')
   const [requests, setRequests] = useState([])
   const [statusFilter, setStatusFilter] = useState('all')
+  const [range, setRange] = useState({ from: '', to: '' })   // history, by Requested On
   // Super center only: list of its sub-centers + their recharge history, for
   // the "My Centers" oversight section (separate from its own wallet above).
   // This centre's own coupons. A coupon never passes through virtual_balance —
@@ -311,7 +315,8 @@ export default function BalanceView() {
 
   // Counted in the tabs like any other line, so the numbers match what the
   // table shows.
-  const withSignup = signupPayment ? [...requests, signupPayment] : requests
+  const withSignup = (signupPayment ? [...requests, signupPayment] : requests)
+    .filter(r => inDateRange(r.created_at, range))
   const statusCounts = {
     pending:  withSignup.filter(STATUS_MATCH.pending).length,
     hold:     withSignup.filter(STATUS_MATCH.hold).length,
@@ -456,7 +461,8 @@ export default function BalanceView() {
       {(!isSuperCenter || tab === 'recharge') && (<>
       <h2 className="text-sm font-bold text-gray-700 mb-3">Recharge History</h2>
 
-      <div className="flex flex-wrap gap-1 mb-4 bg-gray-100 p-1 rounded-xl w-fit">
+      <div className="flex flex-wrap items-end gap-3 mb-4">
+      <div className="flex flex-wrap gap-1 bg-gray-100 p-1 rounded-xl w-fit">
         {[
           { key: 'all',      label: 'All',      color: 'bg-gray-500' },
           { key: 'pending',  label: 'Pending',  color: 'bg-amber-500' },
@@ -477,6 +483,26 @@ export default function BalanceView() {
             )}
           </button>
         ))}
+      </div>
+      <DateRange label="Requested From" value={range} onChange={setRange} />
+      <ExportButtons className="ml-auto" title="Recharge History" filename={`recharge-history-${statusFilter}`} rows={filteredRequests}
+        meta={[
+          `${center?.center_name || ''}${center?.center_code ? ` (${center.center_code})` : ''}`,
+          ...(statusFilter !== 'all' ? [`Status: ${statusFilter}`] : []),
+          ...dateRangeText('Requested', range),
+          `Total: ₹${filteredRequests.reduce((t, r) => t + Number(r.amount || 0), 0).toLocaleString('en-IN')}`,
+        ]}
+        columns={[
+          { header: 'Amount', value: r => Number(r.amount || 0), pdfValue: r => `₹${Number(r.amount || 0).toLocaleString('en-IN')}` },
+          { header: 'Type', value: r => (r.__signup ? 'Center registration' : 'Recharge') },
+          { header: 'UTR Number', value: r => r.utr_number || '' },
+          { header: 'Payment Date', value: r => (r.payment_date ? formatDate(r.payment_date) : '') },
+          { header: 'Notes', value: r => r.notes || '' },
+          { header: 'Requested On', value: r => (r.created_at ? formatDate(r.created_at) : '') },
+          { header: 'Verified On', value: r => (r.verified_at ? formatDate(r.verified_at) : '') },
+          { header: 'Status', value: r => r.status || 'Pending' },
+          { header: 'Admin Remarks', value: r => r.admin_remarks || '' },
+        ]} />
       </div>
 
       {loading ? (
@@ -500,7 +526,7 @@ export default function BalanceView() {
           </Thead>
           <Tbody>
             {filteredRequests.length === 0 ? (
-              <Tr><Td colSpan={11} className="text-center text-gray-400 py-12">No {statusFilter === 'all' ? '' : statusFilter + ' '}recharge requests{statusFilter === 'all' ? ' yet' : ''}</Td></Tr>
+              <Tr><Td colSpan={11} className="text-center text-gray-400 py-12">No {statusFilter === 'all' ? '' : statusFilter + ' '}recharge requests{range.from || range.to ? ' in these dates' : statusFilter === 'all' ? ' yet' : ''}</Td></Tr>
             ) : filteredRequests.map((r, i) => (
               <Tr key={r.id}>
                 <Td className="text-gray-400 text-xs w-10">{i + 1}</Td>

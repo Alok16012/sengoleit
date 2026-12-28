@@ -7,6 +7,10 @@ import { SearchableSelect } from '../../components/ui/SearchSelect'
 import { CourierStudentsCell, CourierStudentsModal } from '../../components/CourierStudents'
 import { Truck, Search, Paperclip } from 'lucide-react'
 import { formatDate } from '../../utils/formatDate'
+import DateRange from '../../components/ui/DateRange'
+import ExportButtons from '../../components/ExportButtons'
+import { inDateRange, dateRangeText } from '../../utils/dateRange'
+import { docLabel, semText } from '../../utils/courierSems'
 
 // The couriers the university has sent — read-only. A centre sees the ones
 // entered against it; a super centre sees its own and its centres'. The rows
@@ -19,6 +23,7 @@ export default function CourierView() {
   const [centers, setCenters] = useState([])
   const [loading, setLoading] = useState(true)
   const [q, setQ] = useState('')
+  const [range, setRange] = useState({ from: '', to: '' })   // by the courier's date
   const [centerFilter, setCenterFilter] = useState('all')
   const [viewing, setViewing] = useState(null)
 
@@ -50,6 +55,8 @@ export default function CourierView() {
 
   const filtered = rows.filter(r => {
     if (centerFilter !== 'all' && r.center_id !== centerFilter) return false
+    // A plain date: read at noon, so no time zone moves it to another day.
+    if (!inDateRange(r.courier_date && `${String(r.courier_date).slice(0, 10)}T12:00:00`, range)) return false
     if (!q.trim()) return true
     const hay = [
       centerById[r.center_id]?.center_name, docText(r), r.student_name,
@@ -60,21 +67,38 @@ export default function CourierView() {
   })
 
   const showCenter = role === 'super_center'
+  const centerName = r => centerById[r.center_id]?.center_name || centerById[r.super_center_id]?.center_name || ''
+  const studentsText = r => ((r.students || []).length
+    ? r.students.map(st => `${st.name}${st.enrollment_no ? ` (${st.enrollment_no})` : ''}${[docLabel(st), semText(st.semesters)].filter(Boolean).map(t => ` - ${t}`).join('')}`).join('; ')
+    : r.student_name || '')
 
   return (
     <div className="p-6 space-y-5">
       <PageHeader title="Courier Details" subtitle="Documents the university has couriered to you" />
 
-      <div className="flex items-end justify-between gap-3 flex-wrap">
-        {showCenter ? (
+      <div className="flex items-end gap-3 flex-wrap">
+        {showCenter && (
           <SearchableSelect label="Center" allLabel="All Centers" value={centerFilter} onChange={setCenterFilter}
             options={centers.map(c => ({ id: c.id, label: `${c.center_name}${c.center_code ? ` (${c.center_code})` : ''}` }))} minWidth={240} />
-        ) : <span />}
+        )}
         <div className="relative">
           <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
           <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search student / tracking no…"
             className="pl-9 pr-3 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#933d18]/30 w-72" />
         </div>
+        <DateRange label="Courier From" value={range} onChange={setRange} />
+        <ExportButtons className="ml-auto" title="Courier Details" filename="courier-details" rows={filtered}
+          meta={[...(q.trim() ? [`Search: ${q.trim()}`] : []), ...dateRangeText('Courier date', range)]}
+          columns={[
+            ...(showCenter ? [{ header: 'Center', value: centerName }] : []),
+            { header: 'Documents', value: docText },
+            { header: 'Date', value: r => (r.courier_date ? formatDate(r.courier_date) : '') },
+            { header: 'Students', value: studentsText },
+            { header: 'Tracking No', value: r => r.tracking_no || '' },
+            { header: 'Sent To Address', value: r => r.sent_to_address || '' },
+            { header: 'From', value: r => r.sent_from || '' },
+            { header: 'Sender By', value: r => r.sender_by || '' },
+          ]} />
       </div>
 
       <p className="text-sm font-bold text-gray-700 flex items-center gap-2">
@@ -96,7 +120,7 @@ export default function CourierView() {
           ) : filtered.map((r, i) => (
             <Tr key={r.id}>
               <Td>{i + 1}</Td>
-              {showCenter && <Td className="text-sm">{centerById[r.center_id]?.center_name || centerById[r.super_center_id]?.center_name || '—'}</Td>}
+              {showCenter && <Td className="text-sm">{centerName(r) || '—'}</Td>}
               <Td className="text-sm">{docText(r) || '—'}</Td>
               <Td className="text-sm whitespace-nowrap">{formatDate(r.courier_date)}</Td>
               <Td className="text-sm min-w-[200px]"><CourierStudentsCell courier={r} q={q} onView={setViewing} /></Td>

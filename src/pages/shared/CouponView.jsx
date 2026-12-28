@@ -8,6 +8,9 @@ import PageHeader from '../../components/ui/PageHeader'
 import { Table, Thead, Tbody, Th, Td, Tr } from '../../components/ui/Table'
 import { Ticket, CheckCircle2, Clock, Eye, EyeOff, Power, Mail, X, Hash, IndianRupee, Copy, Plus } from 'lucide-react'
 import { formatDate, paymentDateFromTxn } from '../../utils/formatDate'
+import DateRange from '../../components/ui/DateRange'
+import ExportButtons from '../../components/ExportButtons'
+import { inDateRange, dateRangeText } from '../../utils/dateRange'
 
 // Toggle the Email ID step on the Activate Approval Code modal.
 // Hidden for now — flip to true later to bring the email field back.
@@ -23,6 +26,7 @@ export default function CouponView({ type = 'wallet' }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [filter, setFilter] = useState('All')
+  const [range, setRange] = useState({ from: '', to: '' })   // by the date column shown
   const [hideTotal, setHideTotal] = useState(false)
   // Course name per programme id — Course Coupons are each for one course.
   const [programNames, setProgramNames] = useState({})
@@ -116,7 +120,13 @@ export default function CouponView({ type = 'wallet' }) {
       ? coupons.filter(c => kind(c) === 'course')
       : coupons.filter(c => kind(c) !== 'course' && kind(c) !== 'other')
 
+  // To Verify / Hold / Reject tabs show the center's payment date instead of the generated date.
+  const showPaymentDate = isApproval && (filter === 'To Verify' || filter === 'Hold' || filter === 'Reject')
+  const dateOf = c => (showPaymentDate ? paymentDateFromTxn(c.payment_txn_id) || center?.payment_date : c.created_at)
+  const dateName = showPaymentDate ? 'Payment Date' : 'Generated On'
+
   const filtered = scoped.filter(c => {
+    if (!inDateRange(dateOf(c), range)) return false
     const isUsed = !!(c.is_used || c.used_at)
     // Used = the code has been consumed to create a center.
     if (filter === 'Used') return isUsed
@@ -141,8 +151,16 @@ export default function CouponView({ type = 'wallet' }) {
   // The Unused tab (approval codes) uses a simplified column set:
   // Code / Center / Amount / Generated / Status.
   const unusedView = isApproval && filter === 'Unused'
-  // To Verify / Hold / Reject tabs show the center's payment date instead of the generated date.
-  const showPaymentDate = isApproval && (filter === 'To Verify' || filter === 'Hold' || filter === 'Reject')
+  // The status badges in words, for the export.
+  const statusText = c => {
+    if (c.is_used || c.used_at) return 'Used'
+    if (!isApproval) return 'Available'
+    if (c.is_rejected) return 'Rejected'
+    if (c.payment_txn_id && c.is_activated) return 'Approved'
+    if (c.payment_txn_id && !c.activated_at) return 'To Verify'
+    if (!c.is_activated && c.activated_at) return 'Deactivated'
+    return 'Unused'
+  }
 
   const isWallet = type === 'wallet'
   const title = isApproval ? 'Approval Codes' : isCourse ? 'Course Coupons' : isWallet ? 'Wallet Coupons' : 'Admission Coupons'
@@ -249,7 +267,8 @@ export default function CouponView({ type = 'wallet' }) {
         </div>
       )}
 
-      <div className="flex gap-1 mb-5 bg-gray-100 p-1 rounded-xl w-fit">
+      <div className="flex flex-wrap items-end gap-3 mb-5">
+      <div className="flex gap-1 bg-gray-100 p-1 rounded-xl w-fit">
         {(isApproval ? ['All', 'Used', 'Unused', 'To Verify', 'Reject', 'Hold'] : ['All', 'Unused', 'Used']).map(s => (
           <button key={s} onClick={() => setFilter(s)}
             className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all ${
@@ -258,6 +277,23 @@ export default function CouponView({ type = 'wallet' }) {
             {s}
           </button>
         ))}
+      </div>
+      <DateRange label={showPaymentDate ? 'Paid From' : 'Generated From'} value={range} onChange={setRange} />
+      <ExportButtons className="ml-auto" title={`${title}${filter === 'All' ? '' : ` — ${filter}`}`} filename={`${title.toLowerCase().replace(/\W+/g, '-')}-${filter.toLowerCase().replace(/\W+/g, '-')}`} rows={filtered}
+        meta={[...(center?.center_name ? [center.center_name] : []), ...dateRangeText(showPaymentDate ? 'Paid' : 'Generated', range)]}
+        columns={[
+          { header: 'Coupon Code', value: c => c.coupon_code || c.id?.slice(0, 8).toUpperCase() || '' },
+          ...(isCourse ? [{ header: 'Course', value: c => programNames[c.program_id] || '' }] : []),
+          { header: isApproval ? 'Amount' : 'Face Value', value: c => Number(c.face_value || 0), pdfValue: c => `₹${Number(c.face_value || 0).toLocaleString('en-IN')}` },
+          ...(isApproval ? [{ header: 'Transaction ID', value: c => c.payment_txn_id || '' }] : []),
+          { header: dateName, value: c => (dateOf(c) ? formatDate(dateOf(c)) : '') },
+          ...(isApproval ? [] : [
+            { header: 'Used On', value: c => (c.used_at ? formatDate(c.used_at) : '') },
+            { header: 'Used By', value: c => usedBy[couponKey(c)]?.name || '' },
+            { header: 'Enrollment No', value: c => usedBy[couponKey(c)]?.enrollment || '' },
+          ]),
+          { header: 'Status', value: statusText },
+        ]} />
       </div>
 
       <Table>

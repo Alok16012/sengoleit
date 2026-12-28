@@ -36,6 +36,26 @@ const TABS = [
   { key: 'all_payments', label: 'All Payment' },
 ]
 
+// Who verified a recharge. Those verified before names were recorded
+// (add_account_dept_verified_by.sql) carry a date only; they read Admin.
+const rechargeVerifier = r => (r.status === 'verified' ? r.verified_by || 'Admin' : '')
+// The same for an approval code: who approved (or rejected) its payment.
+const codeState = r => (r.is_rejected ? 'rejected' : (r.is_activated || r.is_used) ? 'approved' : 'pending')
+const codeDecider = r => (codeState(r) === 'pending' ? '' : r.decided_by || 'Admin')
+const codeDecidedAt = r => (r.is_rejected ? r.rejected_at : r.activated_at)
+// Who, with the date under the name.
+function DecidedBy({ name, at, rejected }) {
+  if (!name) return <span className="text-gray-300">—</span>
+  return (
+    <>
+      <p className="font-semibold text-gray-700">{rejected && <span className="text-red-600">Rejected by </span>}{name}</p>
+      {at && <p className="text-gray-400 whitespace-nowrap">{formatDate(at)}</p>}
+    </>
+  )
+}
+// The same for a re-registration, approved or rejected.
+const reRegDecider = r => (['Approved', 'Rejected'].includes(r.status) ? r.decided_by || 'Admin' : '')
+
 export default function AccountDepartment() {
   const { may, mayTab } = useAuth()
   // The tabs this login may open (User Management → Roles → Tabs).
@@ -149,7 +169,7 @@ export default function AccountDepartment() {
       supabase.from('centers').select('*, super_center:super_center_id(center_name, center_code), states:state_id(state_name)').not('approval_status', 'in', '(pending,doc_verified,hold,account_hold)').order('created_at', { ascending: false }),
       supabase.from('students').select('id, student_name, mobile_no, gender, status, remarks, admission_number, enrollment_no, registration_no, doc_verified_at, forwarded_at, exam_forwarded_at, fee_held, coupon_discount, coupon_code, course_coupon_discount, course_coupon_code, fee_sharing_pct, created_at, programme_id, session_id, semester_year, programs(program_name, enrollment_code, duration, semester_year, programme_types(programme_type_name)), academic_sessions(session_name), centers(id, center_name, center_code, virtual_balance)').in('status', ['Hold', 'Approved', 'Rejected']).order('created_at', { ascending: false }),
       supabase.from('coupons').select('*, centers(center_name, center_code, center_type, payment_date, super_center:super_center_id(center_name, center_code))').eq('coupon_type', 'approval').order('created_at', { ascending: false }),
-      supabase.from('re_registrations').select('id, student_id, center_id, from_term, to_term, fee_amount, status, remarks, requested_at, decided_at, held_at, students(id, student_name, enrollment_no, admission_number, mobile_no, semester_year, fee_collected, coupon_discount, course_coupon_discount, fee_sharing_pct, programme_id, session_id, programs(program_name, duration, semester_year), academic_sessions(session_name)), centers(center_name, center_code)').order('requested_at', { ascending: false }),
+      supabase.from('re_registrations').select('id, student_id, center_id, from_term, to_term, fee_amount, status, remarks, requested_at, decided_at, decided_by, held_at, students(id, student_name, enrollment_no, admission_number, mobile_no, semester_year, fee_collected, coupon_discount, course_coupon_discount, fee_sharing_pct, programme_id, session_id, programs(program_name, duration, semester_year), academic_sessions(session_name)), centers(center_name, center_code)').order('requested_at', { ascending: false }),
     ])
     setApprovals(docVerified.data || [])
     setCenters(ctr.data || [])
@@ -1252,6 +1272,8 @@ export default function AccountDepartment() {
         { header: 'UTR Number', value: r => r.utr_number || '' },
         { header: 'Notes', value: r => r.notes || '' },
         { header: 'Date', value: r => (r.created_at ? formatDate(r.created_at) : '') },
+        { header: 'Verify By', value: rechargeVerifier },
+        { header: 'Verified On', value: r => (rechargeVerifier(r) && r.verified_at ? formatDate(r.verified_at) : '') },
         { header: 'Status', value: r => r.status || 'Pending' },
         { header: 'Remarks', value: r => r.admin_remarks || '' },
       ],
@@ -1269,6 +1291,8 @@ export default function AccountDepartment() {
         { header: 'Fee', value: reRegFee, pdfValue: r => money(reRegFee(r)) },
         { header: 'Requested On', value: r => (r.requested_at ? formatDate(r.requested_at) : '') },
         { header: 'Status', value: r => r.status || '' },
+        { header: 'Approved By', value: r => (r.status === 'Approved' ? reRegDecider(r) : '') },
+        { header: 'Rejected By', value: r => (r.status === 'Rejected' ? reRegDecider(r) : '') },
         { header: 'Decided On', value: r => (r.decided_at ? formatDate(r.decided_at) : '') },
         { header: 'Remarks', value: r => r.remarks || '' },
       ],
@@ -1285,7 +1309,10 @@ export default function AccountDepartment() {
         { header: 'Transaction ID', value: r => r.payment_txn_id || '' },
         { header: showAcPaymentDate ? 'Payment Date' : 'Generated On',
           value: r => showAcPaymentDate ? approvalPaymentDate(r) : (r.created_at ? formatDate(r.created_at) : '') },
-        { header: 'Status', value: r => r.is_rejected ? 'Rejected' : (r.is_activated || r.is_used) ? 'Approved' : 'To Verify' },
+        { header: 'Status', value: r => ({ rejected: 'Rejected', approved: 'Approved', pending: 'To Verify' })[codeState(r)] },
+        { header: 'Approved By', value: r => (codeState(r) === 'approved' ? codeDecider(r) : '') },
+        { header: 'Rejected By', value: r => (codeState(r) === 'rejected' ? codeDecider(r) : '') },
+        { header: 'Decided On', value: r => (codeDecider(r) && codeDecidedAt(r) ? formatDate(codeDecidedAt(r)) : '') },
       ],
     },
   }
@@ -1882,6 +1909,7 @@ export default function AccountDepartment() {
                   <Th>Screenshot</Th>
                   <Th>Notes</Th>
                   <Th>Date</Th>
+                  <Th>Verify By</Th>
                   <Th>Status</Th>
                   <Th>Remarks</Th>
                   <Th>Actions</Th>
@@ -1889,7 +1917,7 @@ export default function AccountDepartment() {
               </Thead>
               <Tbody>
                 {rechargesList.length === 0 ? (
-                  <Tr><Td colSpan={13} className="text-center text-gray-400 py-12">{rechargeFiltersOn
+                  <Tr><Td colSpan={14} className="text-center text-gray-400 py-12">{rechargeFiltersOn
                     ? 'No recharge requests match these filters'
                     : `No ${rechargeStatusFilter === 'approved' ? 'approved' : rechargeStatusFilter} recharge requests`}</Td></Tr>
                 ) : rechargesList.map((r, i) => (
@@ -1909,7 +1937,7 @@ export default function AccountDepartment() {
                       </span>
                     </Td>
                     {/* The edit sits ON the amount and the date too, not only in
-                        the Actions column: Actions is the 13th of 13 and scrolls
+                        the Actions column: Actions is the last column and scrolls
                         off the right of most screens, so a pencil there is
                         invisible to someone looking straight at the figure they
                         want to correct. All three open the same form. */}
@@ -1939,6 +1967,7 @@ export default function AccountDepartment() {
                         </button>}
                       </div>
                     </Td>
+                    <Td className="text-xs"><DecidedBy name={rechargeVerifier(r)} at={r.verified_at} /></Td>
                     <Td><Badge status={r.status?.toLowerCase()}>{r.status || 'Pending'}</Badge></Td>
                     <Td className="text-gray-500 text-xs max-w-[160px] truncate" title={r.admin_remarks || ''}>{r.admin_remarks || '—'}</Td>
                     <Td>
@@ -2002,13 +2031,14 @@ export default function AccountDepartment() {
                   <Th>Re-Registering Into</Th>
                   <Th>Fee</Th>
                   <Th>Requested On</Th>
+                  <Th>Approved By</Th>
                   <Th>Status</Th>
                   <Th>Action</Th>
                 </tr>
               </Thead>
               <Tbody>
                 {reRegsList.length === 0 ? (
-                  <Tr><Td colSpan={10} className="text-center text-gray-400 py-12">
+                  <Tr><Td colSpan={11} className="text-center text-gray-400 py-12">
                     {reRegStatusFilter === 'pending' ? 'No re-registrations waiting for verification' : 'No decided re-registrations yet'}
                   </Td></Tr>
                 ) : reRegsList.map((r, i) => (
@@ -2024,6 +2054,7 @@ export default function AccountDepartment() {
                     <Td className="text-gray-700 text-xs font-semibold whitespace-nowrap">{r.from_term} → {r.to_term}</Td>
                     <Td className="text-gray-700 text-sm font-bold">{money(reRegFee(r))}</Td>
                     <Td className="text-gray-500 text-xs whitespace-nowrap">{formatDate(r.requested_at)}</Td>
+                    <Td className="text-xs"><DecidedBy name={reRegDecider(r)} at={r.decided_at} rejected={r.status === 'Rejected'} /></Td>
                     <Td>
                       <Badge status={r.status === 'Pending' ? 'pending' : r.status === 'Approved' ? 'approved' : 'rejected'}>{r.status}</Badge>
                       {awaitingAdmitCard(r) && (
@@ -2040,7 +2071,7 @@ export default function AccountDepartment() {
                           <CheckCircle size={13} /> Verify
                         </Button>
                       ) : (
-                        <span className="text-xs text-gray-300">{r.decided_at ? formatDate(r.decided_at) : '—'}</span>
+                        <span className="text-xs text-gray-300">—</span>
                       )}
                     </Td>
                   </Tr>
@@ -2091,15 +2122,16 @@ export default function AccountDepartment() {
                   <Th>Coupon Code</Th>
                   <Th>Transaction ID</Th>
                   <Th>{showAcPaymentDate ? 'Payment Date' : 'Generated On'}</Th>
+                  <Th>Approved By</Th>
                   <Th>Status</Th>
                   <Th>Actions</Th>
                 </tr>
               </Thead>
               <Tbody>
                 {approvalReqsList.length === 0 ? (
-                  <Tr><Td colSpan={10} className="text-center text-gray-400 py-12">No {approvalReqStatusFilter === 'all' ? '' : approvalReqStatusFilter === 'pending' ? 'to-verify ' : approvalReqStatusFilter + ' '}approval codes</Td></Tr>
+                  <Tr><Td colSpan={11} className="text-center text-gray-400 py-12">No {approvalReqStatusFilter === 'all' ? '' : approvalReqStatusFilter === 'pending' ? 'to-verify ' : approvalReqStatusFilter + ' '}approval codes</Td></Tr>
                 ) : approvalReqsList.map((r, i) => {
-                  const st = r.is_rejected ? 'rejected' : (r.is_activated || r.is_used) ? 'approved' : 'pending'
+                  const st = codeState(r)
                   return (
                   <Tr key={r.id}>
                     <Td className="text-gray-400 text-xs w-10">{i + 1}</Td>
@@ -2130,6 +2162,7 @@ export default function AccountDepartment() {
                       )}
                     </Td>
                     <Td className="text-gray-400 text-xs">{showAcPaymentDate ? approvalPaymentDate(r) : formatDate(r.created_at)}</Td>
+                    <Td className="text-xs"><DecidedBy name={codeDecider(r)} at={codeDecidedAt(r)} rejected={st === 'rejected'} /></Td>
                     <Td>
                       {st === 'approved' ? (
                         <Badge status="approved">Approved</Badge>

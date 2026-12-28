@@ -13,6 +13,10 @@ import CenterStudentAction from '../../components/CenterStudentAction'
 import { fetchDeclaredSemesters } from '../../utils/semesterResults'
 import { generateStudentPDF } from '../../utils/generateStudentPDF'
 import { resolveStudentDocUrls } from '../../utils/resolveStudentDocs'
+import DateRange from '../../components/ui/DateRange'
+import ExportButtons from '../../components/ExportButtons'
+import { formatDate } from '../../utils/formatDate'
+import { inDateRange, dateRangeText } from '../../utils/dateRange'
 
 const STATUS_FILTERS = ['All', 'Pending', 'Reviewing', 'Document Verified', 'Account Section', 'Hold', 'Rejected', 'Admitted', 'Course Complete']
 
@@ -61,6 +65,7 @@ export default function CenterStudents() {
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('All')
+  const [range, setRange] = useState({ from: '', to: '' })   // by Entered On
   const [downloading, setDownloading] = useState(null)
   // Re-Registration: latest request per student ({} = none, null = table missing)
   const [reReg, setReReg] = useState({})
@@ -105,7 +110,7 @@ export default function CenterStudents() {
     setLoading(true)
     const { data } = await supabase
       .from('students')
-      .select('id, student_name, enrollment_no, admission_number, mobile_no, gender, status, remarks, doc_verified_at, forwarded_at, semester_year, fee_collected, coupon_discount, course_coupon_discount, course_coupon_code, fee_sharing_pct, center_id, programme_id, session_id, programs(program_name, duration, semester_year), academic_sessions(session_name), centers(id, center_name, virtual_balance, is_staging)')
+      .select('id, student_name, enrollment_no, admission_number, mobile_no, gender, status, remarks, created_at, doc_verified_at, forwarded_at, semester_year, fee_collected, coupon_discount, course_coupon_discount, course_coupon_code, fee_sharing_pct, center_id, programme_id, session_id, programs(program_name, duration, semester_year), academic_sessions(session_name), centers(id, center_name, virtual_balance, is_staging)')
       .eq('center_id', centerId)
       .order('created_at', { ascending: false })
     setData(data || [])
@@ -129,8 +134,10 @@ export default function CenterStudents() {
     // "Pending" must mean the same thing as the sidebar Pending Student List:
     // status Pending AND not yet forwarded to the Document Dept. A forwarded
     // pending student is "in process", so it drops out of this tab.
-    return matchSearch && matchesFilter(s, statusFilter, results)
+    return matchSearch && inDateRange(s.created_at, range) && matchesFilter(s, statusFilter, results)
   })
+
+  const tabLabel = STATUS_DISPLAY[statusFilter] || statusFilter
 
   return (
     <div className="p-6">
@@ -161,6 +168,28 @@ export default function CenterStudents() {
           ))}
         </div>
       </div>
+      <div className="flex flex-wrap items-end gap-3 mb-4">
+        <DateRange label="Entered From" value={range} onChange={setRange} />
+        {/* The open tab, exactly as searched and dated. */}
+        <ExportButtons className="ml-auto" title={`Students — ${tabLabel}`} filename={`students-${tabLabel.toLowerCase().replace(/\W+/g, '-')}`} rows={filtered}
+          meta={[
+            ...(data[0]?.centers?.center_name ? [data[0].centers.center_name] : []),
+            ...(search.trim() ? [`Search: ${search.trim()}`] : []),
+            ...dateRangeText('Entered', range),
+          ]}
+          columns={[
+            { header: 'Student Name', value: s => s.student_name || '' },
+            { header: 'Gender', value: s => s.gender || '' },
+            { header: 'Application No', value: s => s.admission_number || '' },
+            { header: 'Enrollment No', value: s => (s.status === 'Approved' ? s.enrollment_no || '' : '') },
+            { header: 'Program', value: s => s.programs?.program_name || '' },
+            { header: 'Session', value: s => s.academic_sessions?.session_name || '' },
+            { header: 'Mobile', value: s => s.mobile_no || '' },
+            { header: 'Entered On', value: s => (s.created_at ? formatDate(s.created_at) : '') },
+            { header: 'Status', value: s => STATUS_DISPLAY[stageOf(s)] || stageOf(s) },
+            { header: 'Remarks', value: s => s.remarks || '' },
+          ]} />
+      </div>
 
       {loading ? (
         <div className="flex items-center justify-center py-20 text-gray-400 text-sm">Loading...</div>
@@ -175,6 +204,7 @@ export default function CenterStudents() {
               <Th>Program</Th>
               <Th>Session</Th>
               <Th>Mobile</Th>
+              <Th>Entered On</Th>
               <Th>Remarks</Th>
               <Th>Status</Th>
               <Th>Actions</Th>
@@ -182,7 +212,7 @@ export default function CenterStudents() {
           </Thead>
           <Tbody>
             {filtered.length === 0 ? (
-              <Tr><Td colSpan={10} className="text-center text-gray-400 py-12">No students found</Td></Tr>
+              <Tr><Td colSpan={11} className="text-center text-gray-400 py-12">No students found</Td></Tr>
             ) : filtered.map((s, i) => (
               <Tr key={s.id}>
                 <Td className="text-gray-400 text-xs w-10">{i + 1}</Td>
@@ -205,7 +235,8 @@ export default function CenterStudents() {
                 <Td className="text-gray-500 text-xs">{s.programs?.program_name || '—'}</Td>
                 <Td className="text-gray-500 text-xs">{s.academic_sessions?.session_name || '—'}</Td>
                 <Td className="text-gray-500">{s.mobile_no || '—'}</Td>
-                <Td className="text-xs max-w-[240px] align-top" title={s.remarks}>
+                <Td className="text-gray-500 text-xs whitespace-nowrap">{s.created_at ? formatDate(s.created_at) : '—'}</Td>
+                <Td className={`text-xs max-w-[240px] align-top ${s.remarks ? 'min-w-[200px]' : ''}`} title={s.remarks}>
                   {s.remarks
                     ? <span className={`whitespace-pre-line break-words ${s.status === 'Rejected' ? 'text-red-600 font-medium' : 'text-gray-500'}`}>{s.remarks}</span>
                     : <span className="text-gray-300">—</span>

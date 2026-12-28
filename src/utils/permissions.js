@@ -95,7 +95,7 @@ export const PERMISSION_GROUPS = [
     ['re_registrations', 'Re-Registrations', [['pending', 'To Verify'], ['decided', 'Decided']]],
     ['approval_codes', 'Approval Code Requests', [['all', 'All'], ['used', 'Used'], ['approved', 'Approved'], ['pending', 'To Verify'], ['rejected', 'Reject'], ['hold', 'Hold']]],
     ['other_certificates', 'Other Certificate', [['pending', 'To Verify'], ['approved', 'Approved'], ['rejected', 'Rejected']]],
-    ['all_payments', 'All Payment', [['all', 'All'], ['recharge', 'Recharge'], ['approval_code', 'Approval Code'], ['center_applications', 'Center Applications']]],
+    ['all_payments', 'All Payment', [['all', 'All'], ['recharge', 'Recharge'], ['approval_code', 'Approval Code'], ['center_applications', 'Center Applications'], ['other_certificate', 'Other Certificate']]],
   ], perms: [
     ['account_dept.view', 'View account department'],
     ['account_dept.students', 'Approve / reject student fee'],

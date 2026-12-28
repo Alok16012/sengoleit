@@ -13,6 +13,9 @@ import { generateIDCard, generateRegistrationCertificate, generateOfferLetter, g
 import { admitCardsForMany } from '../../utils/semesterAdmitCards'
 import { resolveStudentDocUrls } from '../../utils/resolveStudentDocs'
 import { formatDate } from '../../utils/formatDate'
+import DateRange from '../../components/ui/DateRange'
+import ExportButtons from '../../components/ExportButtons'
+import { inDateRange, dateRangeText } from '../../utils/dateRange'
 import { computeCumulativeCourseFee, holdAmount } from '../../utils/courseFee'
 import { letterOptsFor } from '../../utils/letterSettings'
 import AdmitCardListModal from '../../components/AdmitCardListModal'
@@ -37,6 +40,7 @@ export default function StudentListReport({ status }) {
   const [data, setData] = useState([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
+  const [range, setRange] = useState({ from: '', to: '' })   // by Submitted On
   const [downloading, setDownloading] = useState(null)
   const [myCenterId, setMyCenterId] = useState(null)
   const [forwardStudent, setForwardStudent] = useState(null)   // whose forward window is open
@@ -214,7 +218,12 @@ export default function StudentListReport({ status }) {
 
   const filtered = data.filter(s =>
     `${s.student_name} ${s.enrollment_no} ${s.mobile_no} ${s.admission_number}`.toLowerCase().includes(search.toLowerCase())
+    && inDateRange(s.created_at, range)
   )
+  const narrowed = !!(search || range.from || range.to)
+  const semLabel = s => (s.semester_year
+    ? `${String(s.semester_year).replace(/\s*(semesters?|sems?|years?)\s*/gi, '').trim() || s.semester_year} ${s.programs?.semester_year === 'Year' ? 'Year' : 'Sem'}`
+    : '')
 
   const colorMap = {
     amber:   { bg: 'bg-amber-50',   border: 'border-amber-200',   text: 'text-amber-700',   count: 'bg-amber-500' },
@@ -242,7 +251,8 @@ export default function StudentListReport({ status }) {
       </div>
 
       {/* Search */}
-      <div className="mb-4 relative max-w-sm">
+      <div className="mb-4 flex flex-wrap items-end gap-3">
+      <div className="relative w-full max-w-sm">
         <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
         <input
           className="w-full pl-9 pr-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-[#933d18] focus:ring-2 focus:ring-[#933d18]/15 bg-white"
@@ -250,6 +260,24 @@ export default function StudentListReport({ status }) {
           value={search}
           onChange={e => setSearch(e.target.value)}
         />
+      </div>
+      <DateRange label="Submitted From" value={range} onChange={setRange} />
+      <ExportButtons className="ml-auto" title={meta.label} filename={meta.label.toLowerCase().replace(/\W+/g, '-')} rows={filtered}
+        meta={[...(search.trim() ? [`Search: ${search.trim()}`] : []), ...dateRangeText('Submitted', range)]}
+        columns={[
+          { header: 'Student Name', value: s => s.student_name || '' },
+          { header: 'Gender', value: s => s.gender || '' },
+          { header: 'Application No', value: s => s.admission_number || '' },
+          ...(status === 'Approved' ? [{ header: 'Enrollment No', value: s => s.enrollment_no || '' }] : []),
+          { header: 'Program', value: s => s.programs?.program_name || '' },
+          { header: 'Sem / Year', value: semLabel },
+          { header: 'Session', value: s => s.academic_sessions?.session_name || '' },
+          ...(role === 'super_center' ? [{ header: 'Center', value: s => s.centers?.center_name || '' }] : []),
+          { header: 'Mobile', value: s => s.mobile_no || '' },
+          { header: 'Submitted On', value: s => (s.created_at ? formatDate(s.created_at) : '') },
+          { header: 'Remarks', value: s => s.remarks || '' },
+          { header: 'Status', value: s => (s.status === 'Hold' ? (s.doc_verified_at ? 'Awaiting Account Dept.' : 'Sent back for correction') : s.status || '') },
+        ]} />
       </div>
 
       {loading ? (
@@ -259,9 +287,9 @@ export default function StudentListReport({ status }) {
           <div className={`w-14 h-14 ${c.bg} rounded-2xl flex items-center justify-center mb-3`}>
             <FileX size={26} className={c.text} />
           </div>
-          <p className="font-bold text-gray-700">{search ? 'No results found' : `No ${status} students`}</p>
+          <p className="font-bold text-gray-700">{narrowed ? 'No results found' : `No ${status} students`}</p>
           <p className="text-xs text-gray-400 mt-1">
-            {search ? 'Try changing your search terms' : `No students are in ${status} status yet`}
+            {narrowed ? 'Try changing your search or dates' : `No students are in ${status} status yet`}
           </p>
         </div>
       ) : (
@@ -313,9 +341,7 @@ export default function StudentListReport({ status }) {
                 )}
                 <Td className="text-gray-500 text-xs whitespace-nowrap">{s.programs?.program_name || '—'}</Td>
                 <Td className="text-gray-500 text-xs whitespace-nowrap">
-                  {s.semester_year
-                    ? `${String(s.semester_year).replace(/\s*(semesters?|sems?|years?)\s*/gi, '').trim() || s.semester_year} ${s.programs?.semester_year === 'Year' ? 'Year' : 'Sem'}`
-                    : '—'}
+                  {semLabel(s) || '—'}
                 </Td>
                 <Td className="text-gray-500 text-xs">{s.academic_sessions?.session_name || '—'}</Td>
                 {role === 'super_center' && (
