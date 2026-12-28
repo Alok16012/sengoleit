@@ -4,8 +4,9 @@ import { useAuth } from '../../context/AuthContext'
 import { Table, Thead, Tbody, Th, Td, Tr } from '../../components/ui/Table'
 import PageHeader from '../../components/ui/PageHeader'
 import { Search, Wallet, IndianRupee, Users } from 'lucide-react'
-import DateInput from '../../components/ui/DateInput'
-import { formatDate, localDay } from '../../utils/formatDate'
+import DateRange from '../../components/ui/DateRange'
+import { inDateRange } from '../../utils/dateRange'
+import { formatDate } from '../../utils/formatDate'
 import { fetchFeeLedger, LEDGER_KIND_LABEL } from '../../utils/feeLedger'
 import { fetchAllRows } from '../../utils/fetchAllRows'
 import { SearchableSelect } from '../../components/ui/SearchSelect'
@@ -42,8 +43,7 @@ export default function PaymentSummary() {
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [view, setView] = useState('all')   // 'all' deductions | 'student' wise
-  const [from, setFrom] = useState('')
-  const [to, setTo] = useState('')
+  const [range, setRange] = useState({ from: '', to: '' })
   const [myCenterId, setMyCenterId] = useState(null)
   // Deductions keyed by student id ({} = none, null = migration not run).
   const [ledger, setLedger] = useState({})
@@ -142,8 +142,7 @@ export default function PaymentSummary() {
   const entries = itemised
     ? filtered
       .flatMap(s => (ledger[s.id] || []).map(e => ({ ...e, student: byId[e.student_id] || s })))
-      // On the local day, which is the day the row shows.
-      .filter(e => { const d = localDay(e.created_at); return (!from || d >= from) && (!to || d <= to) })
+      .filter(e => inDateRange(e.created_at, range))
       .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
     : []
   // Anything collected before the ledger existed is backfilled as one
@@ -157,7 +156,7 @@ export default function PaymentSummary() {
     return m.set(e.student.id, g)
   }, new Map()).values()]
   const money = n => (Number(n) < 0 ? `+ ${fmt(-n)}` : `− ${fmt(n)}`)
-  const emptyText = search || from || to ? 'No results found' : 'No fee has been deducted yet.'
+  const emptyText = search || range.from || range.to ? 'No results found' : 'No fee has been deducted yet.'
 
   return (
     <div className="p-6">
@@ -240,15 +239,7 @@ export default function PaymentSummary() {
           <SearchableSelect label="Center" allLabel="All Centers" value={centerFilter} onChange={setCenterFilter}
             options={centerOptions.map(c => ({ id: c.id, label: `${c.center_name}${c.center_code ? ` (${c.center_code})` : ''}` }))} minWidth={240} />
         )}
-        {itemised && (
-          <>
-            <div className="w-40"><DateInput label="From Date" value={from} onChange={e => setFrom(e.target.value)} /></div>
-            <div className="w-40"><DateInput label="To Date" value={to} onChange={e => setTo(e.target.value)} /></div>
-            {(from || to) && (
-              <button onClick={() => { setFrom(''); setTo('') }} className="text-xs font-bold text-[#933d18] hover:underline pb-3">Clear dates</button>
-            )}
-          </>
-        )}
+        {itemised && <DateRange label="From Date" value={range} onChange={setRange} />}
       </div>
 
       {loading ? (
