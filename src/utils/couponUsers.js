@@ -53,6 +53,14 @@ export async function fetchCodeCenters(superCenterId) {
   return map
 }
 
+// The student each of the center's own certificate coupons was used for
+// (add_all_certificate_forms.sql). Same shape as fetchCouponUsers().
+export async function fetchDocumentCouponUsers() {
+  const { data, error } = await supabase.rpc('center_document_coupon_uses')
+  if (error) return {}
+  return Object.fromEntries((data || []).map(r => [String(r.coupon_code).toUpperCase(), { name: r.student_name || '', enrollment: r.enrollment_no || '' }]))
+}
+
 export const couponKey = c => String(c?.coupon_code || c?.id?.slice(0, 8) || '').toUpperCase()
 
 // The center of an approval code: { name, enrollment } of the one it opened, or

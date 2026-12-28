@@ -15,9 +15,25 @@ export const CERTIFICATES = [
   ['DEGREE', 'Degree Certificate'],
   ['TRANSCRIPT', 'Transcript Certificate'],
   ['DUPLICATE_MARKSHEET', 'Duplicate Marksheet'],
+  ['CORRECTION', 'Correction in Marksheet / Certificate'],
 ]
 export const certLabel = (key) => CERTIFICATES.find(([k]) => k === key)?.[1] || key
-export const certTitle = (a) => `${certLabel(a.certificate)}${a.semesters?.length ? ` — Sem ${a.semesters.join(', ')}` : ''}`
+// "Marksheet Sem 2" — the document a correction is for.
+const DOCUMENTS = { MARKSHEET: 'Marksheet', PROVISIONAL: 'Provisional Certificate', MIGRATION: 'Migration Certificate', DEGREE: 'Degree Certificate' }
+export const documentName = (x) => `${DOCUMENTS[x.doc_type] || x.doc_type}${Number(x.semester) > 0 ? ` Sem ${x.semester}` : ''}`
+export const certTitle = (a) => (a.certificate === 'CORRECTION' && a.details?.doc_type ? `Correction — ${documentName(a.details)}`
+  : `${certLabel(a.certificate)}${a.semesters?.length ? ` — Sem ${a.semesters.join(', ')}` : ''}`)
+// What was entered on its application form besides the payment, line by line.
+export function detailLines({ details: x }) {
+  if (!x) return []
+  return [
+    x.sets && `${x.sets} set${x.sets > 1 ? 's' : ''} · ${x.purpose}`,
+    x.reason && `${x.reason}${x.fir ? ` · FIR ${x.fir}` : ''}`,
+    x.original_no && `Original No. ${x.original_no}`,
+    ...(x.corrections || []).map(c => `${c.particular}: ${c.wrong} → ${c.right}`),
+    x.postal_address && `Postal Address: ${x.postal_address}`,
+  ].filter(Boolean)
+}
 
 // Its payment was entered after the certificate had been issued: only the
 // payment is verified, nothing is printed.
@@ -69,13 +85,15 @@ async function call(fn, args) {
 const who = ({ student, token }) => (token ? { p_token: token } : { p_student: student.id })
 
 export const fetchCertificateOptions = (w) => call('certificate_options', who(w))
-// What the Provisional application form carries (add_certificate_application_form.sql).
-export const fetchCertificateForm = (w, application) => call('certificate_form', { ...who(w), ...(application ? { p_application: application } : {}) })
+// What a certificate's application form carries (add_all_certificate_forms.sql).
+export const fetchCertificateForm = (w, certificate, application) => call('certificate_form', {
+  ...who(w), p_certificate: certificate, ...(application ? { p_application: application } : {}),
+})
 export const applyCertificate = (w, f) => call('certificate_apply', {
   ...who(w), p_certificate: f.certificate, p_semesters: f.semesters?.length ? f.semesters : null,
   p_mode: f.mode || null, p_utr: f.utr || null, p_paid_by: f.paidBy || null, p_paid_on: f.paidOn || null,
   p_slip: f.slip || null, p_remarks: f.remarks || null,
-  ...(f.coupon ? { p_coupon: f.coupon } : {}),
+  ...(f.coupon ? { p_coupon: f.coupon } : {}), ...(f.details ? { p_details: f.details } : {}),
 })
 // Every application, newest first (admin and Account Dept. staff).
 export const fetchApplications = () => fetchAllRows(() => supabase.from('certificate_applications')

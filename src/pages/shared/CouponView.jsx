@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { fetchCouponUsers, fetchCodeCenters, couponKey } from '../../utils/couponUsers'
+import { fetchCouponUsers, fetchCodeCenters, fetchDocumentCouponUsers, couponKey } from '../../utils/couponUsers'
 import CodeCenter from '../../components/CodeCenter'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
@@ -10,6 +10,7 @@ import { Ticket, CheckCircle2, Clock, Eye, EyeOff, Power, Mail, X, Hash, IndianR
 import { formatDate, paymentDateFromTxn } from '../../utils/formatDate'
 import DateRange from '../../components/ui/DateRange'
 import ExportButtons from '../../components/ExportButtons'
+import { certLabel } from '../../utils/certificates'
 import { inDateRange, dateRangeText } from '../../utils/dateRange'
 
 // Toggle the Email ID step on the Activate Approval Code modal.
@@ -53,7 +54,7 @@ export default function CouponView({ type = 'wallet' }) {
               if (!rErr) setRequests(reqs || [])
             })
         }
-        ;(type === 'approval' ? fetchCodeCenters(data.id) : fetchCouponUsers(data.id)).then(setUsedBy)
+        ;(type === 'approval' ? fetchCodeCenters(data.id) : type === 'other' ? fetchDocumentCouponUsers() : fetchCouponUsers(data.id)).then(setUsedBy)
         if (type === 'course') {
           supabase.from('programs').select('id, program_name')
             .then(({ data: pr }) => setProgramNames(Object.fromEntries((pr || []).map(p => [p.id, p.program_name]))))
@@ -108,6 +109,8 @@ export default function CouponView({ type = 'wallet' }) {
 
   const isApproval = type === 'approval'
   const isCourse = type === 'course'
+  const isOther = type === 'other'   // a discount on one certificate of Apply Now
+  const isOff = c => isOther && !!c.is_disabled && !(c.is_used || c.used_at)
   // Approval Code view only lists approval-type coupons, and Course Coupons
   // only course-type ones. The other views leave Course Coupons out — they
   // are a different discount (off the course fee, for one course) and were
@@ -116,8 +119,8 @@ export default function CouponView({ type = 'wallet' }) {
   const kind = c => (c.coupon_type || '').toLowerCase()
   const scoped = isApproval
     ? coupons.filter(c => kind(c) === 'approval')
-    : isCourse
-      ? coupons.filter(c => kind(c) === 'course')
+    : isCourse || isOther
+      ? coupons.filter(c => kind(c) === type)
       : coupons.filter(c => kind(c) !== 'course' && kind(c) !== 'other')
 
   // To Verify / Hold / Reject tabs show the center's payment date instead of the generated date.
@@ -136,7 +139,7 @@ export default function CouponView({ type = 'wallet' }) {
     if (filter === 'To Verify') return !isUsed && !c.is_rejected && !!c.payment_txn_id
     // Unused = admin-generated available codes (no online payment). Any paid code
     // lives under To Verify, not here. Non-approval coupons: any not-used coupon.
-    if (filter === 'Unused') return !isUsed && (isApproval ? (!c.is_rejected && !c.is_hold && !c.payment_txn_id) : true)
+    if (filter === 'Unused') return !isUsed && (isApproval ? (!c.is_rejected && !c.is_hold && !c.payment_txn_id) : !isOff(c))
     // Reject = rejected by Account Dept.
     if (filter === 'Reject') return !!c.is_rejected
     // Hold = on hold (needs is_hold column; empty until that exists).
@@ -146,7 +149,7 @@ export default function CouponView({ type = 'wallet' }) {
 
   const total = scoped.length
   const used = scoped.filter(c => !!(c.is_used || c.used_at)).length
-  const unused = total - used
+  const unused = total - used - scoped.filter(isOff).length
 
   // The Unused tab (approval codes) uses a simplified column set:
   // Code / Center / Amount / Generated / Status.
@@ -154,6 +157,7 @@ export default function CouponView({ type = 'wallet' }) {
   // The status badges in words, for the export.
   const statusText = c => {
     if (c.is_used || c.used_at) return 'Used'
+    if (isOff(c)) return 'Disabled'
     if (!isApproval) return 'Available'
     if (c.is_rejected) return 'Rejected'
     if (c.payment_txn_id && c.is_activated) return 'Approved'
@@ -163,11 +167,13 @@ export default function CouponView({ type = 'wallet' }) {
   }
 
   const isWallet = type === 'wallet'
-  const title = isApproval ? 'Approval Codes' : isCourse ? 'Course Coupons' : isWallet ? 'Wallet Coupons' : 'Admission Coupons'
+  const title = isApproval ? 'Approval Codes' : isCourse ? 'Course Coupons' : isOther ? 'Other Coupons' : isWallet ? 'Wallet Coupons' : 'Admission Coupons'
   const subtitle = isApproval
     ? 'Approval codes allocated to your center'
     : isCourse
       ? 'Course coupons allocated to your center — each comes off the course fee of one course'
+    : isOther
+      ? 'Discount coupons for certificates — choose one in Apply Now of a student whose course is complete'
     : isWallet
       ? 'Coupons allocated to your center for wallet recharge'
       : 'Admission coupons allocated to your center'
@@ -284,6 +290,7 @@ export default function CouponView({ type = 'wallet' }) {
         columns={[
           { header: 'Coupon Code', value: c => c.coupon_code || c.id?.slice(0, 8).toUpperCase() || '' },
           ...(isCourse ? [{ header: 'Course', value: c => programNames[c.program_id] || '' }] : []),
+          ...(isOther ? [{ header: 'Certificate', value: c => certLabel(c.document) }] : []),
           { header: isApproval ? 'Amount' : 'Face Value', value: c => Number(c.face_value || 0), pdfValue: c => `₹${Number(c.face_value || 0).toLocaleString('en-IN')}` },
           ...(isApproval ? [{ header: 'Transaction ID', value: c => c.payment_txn_id || '' }] : []),
           { header: dateName, value: c => (dateOf(c) ? formatDate(dateOf(c)) : '') },
@@ -325,6 +332,7 @@ export default function CouponView({ type = 'wallet' }) {
                 <Th>#</Th>
                 <Th>Coupon ID</Th>
                 {isCourse && <Th>Course</Th>}
+                {isOther && <Th>Certificate</Th>}
                 <Th>Face Value</Th>
                 <Th>{showPaymentDate ? 'Payment Date' : 'Generated On'}</Th>
                 <Th>Used On</Th>
@@ -337,7 +345,7 @@ export default function CouponView({ type = 'wallet' }) {
         <Tbody>
           {filtered.length === 0 ? (
             <Tr>
-              <Td colSpan={unusedView ? (isApproval ? 6 : 5) : isApproval ? 9 : isCourse ? 8 : 7} className="text-center text-gray-400 py-16">
+              <Td colSpan={unusedView ? (isApproval ? 6 : 5) : isApproval ? 9 : isCourse || isOther ? 8 : 7} className="text-center text-gray-400 py-16">
                 <Ticket size={28} className="mx-auto mb-2 opacity-30" />
                 <p>No coupons found</p>
               </Td>
@@ -366,6 +374,10 @@ export default function CouponView({ type = 'wallet' }) {
             ) : isApproval && !c.is_activated && c.activated_at && !c.is_rejected ? (
               <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-red-50 text-red-700">
                 <Power size={10} /> Deactivated
+              </span>
+            ) : isOff(c) ? (
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-red-50 text-red-700">
+                <Power size={10} /> Disabled
               </span>
             ) : (
               <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">
@@ -462,6 +474,7 @@ export default function CouponView({ type = 'wallet' }) {
                 <Td className="text-gray-400 text-xs w-10">{i + 1}</Td>
                 <Td className="font-mono text-xs font-bold text-gray-800">{code}</Td>
                 {isCourse && <Td className="text-xs text-gray-700">{programNames[c.program_id] || '—'}</Td>}
+                {isOther && <Td className="text-xs text-gray-700">{certLabel(c.document)}</Td>}
                 <Td className="font-bold text-gray-900">₹{Number(c.face_value || 0).toLocaleString('en-IN')}</Td>
                 <Td className="text-gray-400 text-xs">{showPaymentDate ? (paymentDateFromTxn(c.payment_txn_id) ? formatDate(paymentDateFromTxn(c.payment_txn_id)) : (center?.payment_date ? formatDate(center.payment_date) : '—')) : formatDate(c.created_at)}</Td>
                 <Td className="text-gray-400 text-xs">{formatDate(c.used_at)}</Td>

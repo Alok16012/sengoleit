@@ -8,7 +8,7 @@ import { Printer, Eye, Check, Search } from 'lucide-react'
 import { fetchAllRows } from '../utils/fetchAllRows'
 import { DOC, docKey } from '../utils/printDocs'
 import { openPrintJobWindow, fillPrintJob, printConsolidated } from '../utils/printJob'
-import { certTitle, errorText, recordCertificatePrints, todayLocal } from '../utils/certificates'
+import { certTitle, detailLines, errorText, recordCertificatePrints, todayLocal } from '../utils/certificates'
 import { formatDate } from '../utils/formatDate'
 import { useAuth } from '../context/AuthContext'
 
@@ -58,7 +58,7 @@ export default function CertificatePrints({ onCount, onPrinted }) {
   // The marks on the final certificates (division, passing year) come from the
   // semesters sent to Print, so every declared one must have been sent.
   function notReady(a) {
-    if (a.certificate === 'DUPLICATE_MARKSHEET') return ''
+    if (a.certificate === 'DUPLICATE_MARKSHEET' || a.details?.doc_type === DOC.MARKSHEET) return ''
     const res = d.results[a.student_id] || []
     const total = Number(a.students.programs?.duration) || 0
     for (let n = 1; n <= total; n++) {
@@ -115,7 +115,8 @@ export default function CertificatePrints({ onCount, onPrinted }) {
       return { key: docKey(s.id, doc_type, semester), student_id: s.id, doc_type, semester, count: Number(rec?.print_count) || 0, record: rec, result: null }
     }
     const docs = a.certificate === 'DUPLICATE_MARKSHEET'
-      ? [...a.semesters].sort((x, y) => x - y).map(n => doc(DOC.MARKSHEET, n)) : [doc(TYPE[a.certificate])]
+      ? [...a.semesters].sort((x, y) => x - y).map(n => doc(DOC.MARKSHEET, n))
+      : a.certificate === 'CORRECTION' ? [doc(a.details.doc_type, a.details.semester)] : [doc(TYPE[a.certificate])]
     const title = `${certTitle(a)} — ${s.student_name || ''}`
     const win = openPrintJobWindow(title)
     if (!win) return
@@ -177,7 +178,7 @@ export default function CertificatePrints({ onCount, onPrinted }) {
                 <Td className="text-gray-500 text-xs min-w-[130px] whitespace-normal">{a.students.programs?.program_name || '—'}</Td>
                 <Td className="text-gray-700 text-xs">{a.students.centers?.center_name || '—'}</Td>
                 <Td className="font-mono text-xs font-bold text-emerald-700">{a.students.enrollment_no || '—'}</Td>
-                <Td className="font-semibold text-gray-800 whitespace-nowrap">{certTitle(a)}</Td>
+                <Td className="font-semibold text-gray-800 "><p className="whitespace-nowrap">{certTitle(a)}</p>{detailLines(a).map(l => <p key={l} className="text-[11px] font-normal text-gray-500 max-w-[260px] whitespace-normal break-words">{l}</p>)}{a.certificate === 'CORRECTION' && !a.print_count && <p className="text-[11px] font-normal text-amber-700">Correct the record first, then print.</p>}</Td>
                 <Td className="text-xs text-gray-500 whitespace-nowrap">{formatDate(a.created_at)}<p className="text-gray-400">by {a.applied_by}</p></Td>
                 <Td className="text-xs text-gray-500 whitespace-nowrap">{formatDate(a.decided_at)}<p className="text-gray-400">{a.decided_by || ''}</p></Td>
                 <Td className="text-xs whitespace-nowrap">{a.print_count ? <><b className="text-emerald-700">{formatDate(a.first_printed_at)}</b>{a.print_count > 1 && <p className="text-amber-700">{a.print_count} times</p>}</> : <span className="text-gray-400">Not printed</span>}</Td>

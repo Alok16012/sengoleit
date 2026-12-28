@@ -7,7 +7,7 @@ import { Notice, fieldCls } from '../../components/ui/FormBits'
 import { Search, CheckCircle, Eye } from 'lucide-react'
 import { printApplicationForm } from '../../utils/applicationForm'
 import { formatDate } from '../../utils/formatDate'
-import { certTitle, paidAfterIssue, rupees, errorText, decideCertificate, fetchApplications } from '../../utils/certificates'
+import { certTitle, detailLines, paidAfterIssue, rupees, errorText, decideCertificate, fetchApplications } from '../../utils/certificates'
 import { useAuth } from '../../context/AuthContext'
 
 const TABS = [['pending', 'To Verify', 'Pending'], ['approved', 'Approved', 'Approved'], ['rejected', 'Rejected', 'Rejected']]
@@ -82,6 +82,7 @@ export default function OtherCertificates({ onCount }) {
               { header: 'Program', value: a => a.students?.programs?.program_name || '' },
               { header: 'Center', value: a => a.centers?.center_name || '' },
               { header: 'Certificate', value: certTitle },
+              { header: 'Application Details', value: a => detailLines(a).join('; ') },
               { header: 'Issued On', value: a => (a.first_printed_at ? formatDate(a.first_printed_at) : '') },
               { header: 'Amount', value: a => Number(a.amount) || 0, pdfValue: a => rupees(a.amount) },
               { header: 'Discount', value: a => Number(a.discount) || 0, pdfValue: a => (Number(a.discount) > 0 ? rupees(a.discount) : '') },
@@ -112,7 +113,7 @@ export default function OtherCertificates({ onCount }) {
               <Td><p className="font-semibold text-gray-900">{a.students?.student_name || '—'}</p><p className="text-xs text-gray-400">{a.students?.mobile_no || ''}</p></Td>
               <Td className="font-mono text-xs text-gray-500">{a.students?.enrollment_no || '—'}</Td>
               <Td><p className="text-xs text-gray-700">{a.centers?.center_name || '—'}</p>{a.centers?.center_code && <p className="text-[11px] text-gray-400">{a.centers.center_code}</p>}</Td>
-              <Td className="font-semibold text-gray-800 whitespace-nowrap"><p>{certTitle(a)}</p>{paidAfterIssue(a) && <p className="text-[11px] font-normal text-emerald-700">Already issued {formatDate(a.first_printed_at)}</p>}{a.certificate === 'PROVISIONAL' && <button type="button" onClick={() => printApplicationForm({ student: { id: a.student_id } }, a.id).catch(e => setErr(e.message))} className="text-[11px] font-semibold text-[#933d18] underline">Application Form</button>}</Td>
+              <Td className="font-semibold text-gray-800 whitespace-nowrap"><p>{certTitle(a)}</p>{paidAfterIssue(a) && <p className="text-[11px] font-normal text-emerald-700">Already issued {formatDate(a.first_printed_at)}</p>}<button type="button" onClick={() => printApplicationForm({ student: { id: a.student_id } }, a.certificate, a.id).catch(e => setErr(e.message))} className="text-[11px] font-semibold text-[#933d18] underline">Application Form</button></Td>
               <Td className="font-bold text-gray-900 whitespace-nowrap">{Number(a.amount) > 0 ? rupees(a.amount) : Number(a.discount) > 0 ? rupees(0) : 'Free'}{Number(a.discount) > 0 && <p className="text-[11px] font-normal text-emerald-700">{rupees(a.discount)} off · {a.coupon_code}</p>}</Td>
               <Td className="text-xs text-gray-600"><p>{a.paid_by || '—'}</p><p className="text-gray-400">{modeText(a)}</p></Td>
               <Td className="font-mono text-xs text-gray-700">{a.utr_number || '—'}</Td>
@@ -147,6 +148,9 @@ export default function OtherCertificates({ onCount }) {
               {detail('Amount', Number(open.discount) > 0 ? `${rupees(open.amount)} (fee ${rupees(Number(open.amount) + Number(open.discount))} − ${rupees(open.discount)} coupon ${open.coupon_code})` : Number(open.amount) > 0 ? rupees(open.amount) : 'Free')}{detail('Paid Through', modeText(open))}{detail('UTR / Txn No', open.utr_number)}
               {detail('Paid By', open.paid_by)}{detail('Payment Date', open.paid_on ? formatDate(open.paid_on) : '')}{detail('Remarks', open.remarks)}
             </div>
+            {detailLines(open).length > 0 && (
+              <div className="text-sm text-gray-700 border border-gray-200 rounded-xl p-3 space-y-1">{detailLines(open).map(l => <p key={l} className="break-words">{l}</p>)}</div>
+            )}
             {open.slip_url && (/\.pdf$/i.test(open.slip_url)
               ? <a href={open.slip_url} target="_blank" rel="noreferrer" className="inline-block text-sm font-semibold text-[#933d18] underline">Open the payment slip (PDF)</a>
               : <a href={open.slip_url} target="_blank" rel="noreferrer"><img src={open.slip_url} alt="Payment slip" className="max-h-72 rounded-xl border border-gray-200 mx-auto" /></a>)}

@@ -275,6 +275,7 @@ export default function App() {
             <Route path="/center/reports/wallet-coupon" element={<CouponView type="wallet" />} />
             <Route path="/center/reports/admission-coupon" element={<CouponView type="admission" />} />
             <Route path="/center/reports/course-coupon" element={<CouponView type="course" />} />
+            <Route path="/center/reports/other-coupon" element={<CouponView type="other" />} />
 
           </Route>
 

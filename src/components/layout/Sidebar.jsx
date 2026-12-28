@@ -65,6 +65,8 @@ const reportItems = (base) => [
   { to: `${base}/reports/wallet-coupon`, icon: Ticket, label: 'Wallet Coupon' },
   { to: `${base}/reports/admission-coupon`, icon: Tag, label: 'Admission Coupon' },
   { to: `${base}/reports/course-coupon`, icon: GraduationCap, label: 'Course Coupon' },
+  // Discounts on the certificates of Apply Now — given to centers only.
+  { to: `${base}/reports/other-coupon`, icon: Award, label: 'Other Coupon' },
 ]
 
 const superCenterNavGroups = [
@@ -93,6 +95,7 @@ const superCenterNavGroups = [
         '/super-center/reports/wallet-coupon',
         '/super-center/reports/admission-coupon',
         '/super-center/reports/course-coupon',
+        '/super-center/reports/other-coupon',
         '/super-center/reports/progress',   // unbuilt "Coming Soon" shell
       ].includes(item.to)
     ),
