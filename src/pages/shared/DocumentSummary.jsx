@@ -7,7 +7,7 @@ import { formatDate } from '../../utils/formatDate'
 import DateRange from '../../components/ui/DateRange'
 import ExportButtons from '../../components/ExportButtons'
 import { inDateRange, dateRangeText } from '../../utils/dateRange'
-import { docNeeded, docPending } from '../../utils/requiredDocs'
+import { docNeeded, docPending, docUploaded } from '../../utils/requiredDocs'
 import { Search, CheckCircle2, XCircle, FileText } from 'lucide-react'
 
 // Which uploads count towards the summary — mirrors the student Documents page.
@@ -19,6 +19,7 @@ const DOC_COLS = [
   { key: 'twelfth_marksheet_url', label: '12th' },
   { key: 'ug_marksheet_url', label: 'UG' },
   { key: 'pg_marksheet_url', label: 'PG' },
+  { key: 'tc_migration', label: 'TC / Migration', cols: 'tc_url, migration_url' },
   { key: 'declaration_url', label: 'Declaration' },
 ]
 
@@ -47,7 +48,7 @@ export default function DocumentSummary() {
       }
       const { data } = await supabase
         .from('students')
-        .select(`id, student_name, admission_number, enrollment_no, status, created_at, ${DOC_COLS.map(d => d.key).join(', ')}, diploma_marksheet_url, programs(program_name, eligibility, required_education_level, programme_types(programme_type_name)), centers(center_name)`)
+        .select(`id, student_name, admission_number, enrollment_no, status, created_at, ${DOC_COLS.map(d => d.cols || d.key).join(', ')}, diploma_marksheet_url, programs(program_name, eligibility, required_education_level, programme_types(programme_type_name)), centers(center_name)`)
         .in('center_id', ids)
         .order('created_at', { ascending: false })
       setRows(data || [])
@@ -99,7 +100,7 @@ export default function DocumentSummary() {
             ...(role === 'super_center' ? [{ header: 'Center', value: s => s.centers?.center_name || '' }] : []),
             { header: 'Programme', value: s => s.programs?.program_name || '' },
             { header: 'Entered On', value: s => (s.created_at ? formatDate(s.created_at) : '') },
-            ...DOC_COLS.map(d => ({ header: d.label, value: s => (s[d.key] ? 'Yes' : docPending(s, d.key) ? 'Pending' : '') })),
+            ...DOC_COLS.map(d => ({ header: d.label, value: s => (docUploaded(s, d.key) ? 'Yes' : docPending(s, d.key) ? 'Pending' : '') })),
             { header: 'Uploaded', value: s => `${done(s)} of ${needed(s)}` },
             { header: 'Pending Documents', value: pendingText },
           ]} />
@@ -139,7 +140,7 @@ export default function DocumentSummary() {
               <Td className="text-xs text-gray-500 whitespace-nowrap">{s.created_at ? formatDate(s.created_at) : '—'}</Td>
               {DOC_COLS.map(d => (
                 <Td key={d.key} className="text-center">
-                  {s[d.key]
+                  {docUploaded(s, d.key)
                     ? <CheckCircle2 size={15} className="text-emerald-500 inline" />
                     : docPending(s, d.key)
                       ? <XCircle size={15} className="text-red-500 inline" />

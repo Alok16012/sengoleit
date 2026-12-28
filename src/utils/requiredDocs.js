@@ -3,7 +3,10 @@
 // (Required Education of the programme, else its type); a certificate or
 // diploma, for which the form has no minimum, goes by the Eligibility text.
 const LADDER = ['tenth_marksheet_url', 'twelfth_marksheet_url', 'ug_marksheet_url', 'pg_marksheet_url']
-const ALWAYS = ['photo_url', 'signature_url', 'aadhar_url', 'declaration_url']
+const ALWAYS = ['photo_url', 'signature_url', 'aadhar_url', 'declaration_url', 'tc_migration']
+
+// Every student owes a TC or a Migration Certificate; either one will do.
+export const docUploaded = (s, key) => (key === 'tc_migration' ? !!(s.tc_url || s.migration_url) : !!s[key])
 
 // 1 = 10th, 2 = 12th, 3 = UG, 4 = PG
 export function educationLevel(program) {
@@ -23,5 +26,5 @@ export function educationLevel(program) {
 export const docNeeded = (s, key) => ALWAYS.includes(key) || LADDER.slice(0, educationLevel(s.programs)).includes(key)
 
 // Needed and not uploaded. A diploma marksheet stands in for the 12th.
-export const docPending = (s, key) => docNeeded(s, key) && !s[key]
+export const docPending = (s, key) => docNeeded(s, key) && !docUploaded(s, key)
   && !(key === 'twelfth_marksheet_url' && s.diploma_marksheet_url)
