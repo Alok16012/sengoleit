@@ -9,17 +9,17 @@ import { renderFormat, phdDocLabel } from './phdDocs'
 export const LOGO_URL = (typeof window !== 'undefined' ? window.location.origin : '') + '/assets/logo.png'
 const LETTERHEAD_URL = (typeof window !== 'undefined' ? window.location.origin : '') + '/assets/letterhead.jpg'
 export const SIGNATURE_URL = (typeof window !== 'undefined' ? window.location.origin : '') + '/assets/registrar-signature.png'
-// The Controller of Examinations' signature, from the office's own print
-// setups — on the Statement of Grades and on the Provisional, Degree and
-// Migration certificates alike. A different hand from the Registrar's letter
-// signature above.
+// The Registrar / Controller of Examinations' signature, from the office's own
+// print setups — on the Statement of Grades, on the Provisional, Degree and
+// Migration certificates, and on every Ph.D. letter. The older signature above
+// is only on the Honorary Ph.D. certificate.
 const CONTROLLER_SIGNATURE_URL = (typeof window !== 'undefined' ? window.location.origin : '') + '/assets/certificate-signature.png'
 
 // The Registrar's signature block — used on every letter signed by the Registrar.
 function registrarSignBlock(bold, size = 13) {
   const w = bold ? 700 : 400
   return `
-    <img src="${SIGNATURE_URL}" alt="" style="height:42px;width:auto;display:block;margin:0 0 2px;" onerror="this.style.display='none'"/>
+    <img src="${CONTROLLER_SIGNATURE_URL}" alt="" style="height:48px;width:auto;display:block;margin:0 0 2px;" onerror="this.style.display='none'"/>
     <div style="font-size:${size}px;color:#000;font-weight:${w};line-height:${size > 13 ? 1.15 : 1.5};">
       <p style="margin:0;">Registrar</p>
       <p style="margin:0;">${UNI_NAME}</p>
@@ -188,16 +188,12 @@ export function generateIDCard(s) {
     alert('Enrollment number has not been issued yet — the ID card can be generated only after enrollment.')
     return
   }
-  const regNo = isPhdProgram(prog)
-    ? (s.admission_number || s.enrollment_no)
-    : (s.registration_no || s.enrollment_no || s.admission_number)
+  const phd = isPhdProgram(prog)
+  const regNo = s.registration_no || s.enrollment_no || s.admission_number
   const contact = s.mobile_no || s.whatsapp_no
   // Shared with the Statement of Marks, so a card and a marksheet can never
   // quote different years for the same course.
   const validity = courseValidity(s)
-  // The Ph.D pipeline has no registration number — it identifies a candidate by
-  // the application number until the enrollment number is issued.
-  const regLabel = isPhdProgram(prog) ? 'Application No.' : 'Registration No.'
 
   // Full single-block address, comma-joined (matches the reference layout).
   const address = [
@@ -211,7 +207,7 @@ export function generateIDCard(s) {
 
   // Detail row: fixed-width label, colon, value. `hi` highlights the top row.
   const row = (label, value, hi) => `<tr>
-    <td style="font-size:11px;color:${hi ? BRAND : '#222'};font-weight:${hi ? 700 : 600};white-space:nowrap;padding:2.5px 0;vertical-align:top;width:96px;">${label}</td>
+    <td style="font-size:11px;color:${hi ? BRAND : '#222'};font-weight:${hi ? 700 : 600};white-space:nowrap;padding:2.5px 4px 2.5px 0;vertical-align:top;width:96px;">${label}</td>
     <td style="font-size:11px;color:${hi ? BRAND : '#222'};font-weight:${hi ? 700 : 400};padding:2.5px 0;vertical-align:top;">:&nbsp;${v(value)}</td>
   </tr>`
 
@@ -260,12 +256,14 @@ export function generateIDCard(s) {
       <!-- Right column: details -->
       <div style="flex:1;padding-top:2px;">
         <table style="width:100%;">
-          ${row(regLabel, regNo, true)}
-          ${row(isPhdProgram(prog) ? 'Provisional Registration No.' : 'Enrollment No', s.enrollment_no)}
+          ${phd
+            ? row('Provisional Registration No.', s.enrollment_no, true)
+            : row('Registration No.', regNo, true) + row('Enrollment No', s.enrollment_no)}
           ${row('Name', s.student_name)}
           ${row('F./H. Name', s.fathers_name)}
           ${row('D.O.B.', fmtDate(s.date_of_birth))}
           ${row('Course', prog)}
+          ${phd ? row('Subject', s.specialization) : ''}
           ${row('Session', s.academic_sessions?.session_name || s.session_name || s.academic_year)}
           ${row('Contact', contact)}
           ${row('Validity', validity)}

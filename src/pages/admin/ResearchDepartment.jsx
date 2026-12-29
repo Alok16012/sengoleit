@@ -29,7 +29,9 @@ const ref2Key = name => `${name} — S.no`
 
 // Optional columns that only exist after add_phd_portal_flow.sql has been run.
 // Every query and update degrades gracefully when they are still missing.
-const OPTIONAL_COLS = 'stream, offer_letter_active, entrance_letter_active, research_forwarded_at'
+const OPTIONAL_COLS = 'stream, department_of, offer_letter_active, entrance_letter_active, research_forwarded_at'
+
+const centerText = s => [s.centers?.center_name, s.centers?.center_code && `(${s.centers.center_code})`].filter(Boolean).join(' ')
 
 export default function ResearchDepartment() {
   const { may, mayTab } = useAuth()
@@ -674,6 +676,7 @@ export default function ResearchDepartment() {
                 { header: 'Student', value: s => s.student_name || '' },
                 { header: 'Mobile', value: s => s.mobile_no || '' },
                 { header: 'Application No', value: s => s.admission_number || '' },
+                { header: 'Center', value: s => centerText(s) },
                 { header: 'Stream', value: s => s.stream || '' },
                 { header: 'Programme', value: s => s.programs?.program_name || '' },
                 { header: 'Fee Status', value: s => (s.status === 'Approved' ? 'Approved' : s.status || 'Pending') },
@@ -683,6 +686,7 @@ export default function ResearchDepartment() {
                 { header: 'Student', value: s => s.student_name || '' },
                 { header: 'Mobile', value: s => s.mobile_no || '' },
                 { header: 'Application No', value: s => s.admission_number || '' },
+                { header: 'Center', value: s => centerText(s) },
                 { header: 'Stream', value: s => s.stream || '' },
                 { header: 'Programme', value: s => s.programs?.program_name || '' },
                 { header: 'Specialization', value: s => s.specialization || '' },
@@ -750,12 +754,13 @@ export default function ResearchDepartment() {
       )}
 
       {tab === 'letters' && (
-        <Table>
+        <Table stickyScroll>
           <Thead>
             <Tr>
               <Th>#</Th>
               <Th>Student</Th>
               <Th>Application No</Th>
+              <Th>Center</Th>
               <Th>Stream</Th>
               <Th>Programme</Th>
               <Th>Specialization</Th>
@@ -769,9 +774,9 @@ export default function ResearchDepartment() {
           </Thead>
           <Tbody>
             {loading ? (
-              <Tr><Td colSpan={12} className="text-center text-gray-400 py-8">Loading...</Td></Tr>
+              <Tr><Td colSpan={13} className="text-center text-gray-400 py-8">Loading...</Td></Tr>
             ) : filtered.length === 0 ? (
-              <Tr><Td colSpan={12} className="text-center text-gray-400 py-8">No Ph.D candidates forwarded by the Document Dept yet.</Td></Tr>
+              <Tr><Td colSpan={13} className="text-center text-gray-400 py-8">No Ph.D candidates forwarded by the Document Dept yet.</Td></Tr>
             ) : filtered.map((s, i) => (
               <Tr key={s.id}>
                 <Td>{i + 1}</Td>
@@ -805,6 +810,7 @@ export default function ResearchDepartment() {
                     )
                   })}
                 </Td>
+                <Td className="text-sm min-w-[150px]">{s.centers?.center_name || '—'}{s.centers?.center_code && <div className="text-[11px] text-gray-400 font-mono">{s.centers.center_code}</div>}</Td>
                 <Td className="text-sm">{s.stream || '—'}</Td>
                 <Td className="text-sm">{s.programs?.program_name || '—'}</Td>
                 <Td className="text-sm">{s.specialization || '—'}</Td>
@@ -874,12 +880,13 @@ export default function ResearchDepartment() {
       )}
 
       {tab === 'exam' && (
-        <Table>
+        <Table stickyScroll>
           <Thead>
             <Tr>
               <Th>#</Th>
               <Th>Student</Th>
               <Th>Application No</Th>
+              <Th>Center</Th>
               <Th>Stream</Th>
               <Th>Programme</Th>
               <Th>Fee Status</Th>
@@ -889,9 +896,9 @@ export default function ResearchDepartment() {
           </Thead>
           <Tbody>
             {loading ? (
-              <Tr><Td colSpan={8} className="text-center text-gray-400 py-8">Loading...</Td></Tr>
+              <Tr><Td colSpan={9} className="text-center text-gray-400 py-8">Loading...</Td></Tr>
             ) : examRows.length === 0 ? (
-              <Tr><Td colSpan={8} className="text-center text-gray-400 py-8">No Ph.D candidates to forward yet — a candidate appears here once the Hall Ticket, Entrance Certificate, Offer Letter, registration certificate and Admission Confirmation are issued.</Td></Tr>
+              <Tr><Td colSpan={9} className="text-center text-gray-400 py-8">No Ph.D candidates to forward yet — a candidate appears here once the Hall Ticket, Entrance Certificate, Offer Letter, registration certificate and Admission Confirmation are issued.</Td></Tr>
             ) : examRows.map((s, i) => {
               // The fee gate still belongs to the Account Dept: only an approved
               // candidate may move on to the Exam Section.
@@ -904,6 +911,7 @@ export default function ResearchDepartment() {
                     <div className="text-xs text-gray-400 font-mono">{s.mobile_no || '—'}</div>
                   </Td>
                   <Td className="font-mono text-xs font-bold text-[#933d18]">{s.admission_number || '—'}</Td>
+                  <Td className="text-sm min-w-[150px]">{s.centers?.center_name || '—'}{s.centers?.center_code && <div className="text-[11px] text-gray-400 font-mono">{s.centers.center_code}</div>}</Td>
                   <Td className="text-sm">{s.stream || '—'}</Td>
                   <Td className="text-sm">{s.programs?.program_name || '—'}</Td>
                   <Td>

@@ -24,9 +24,9 @@ export const PHD_DOCS = [
   // Its date is asked for each candidate, when the number is generated.
   { name: 'Enrollment Certificate', label: 'Certificate of Provisional Ph.D. Registration', refLabel: 'Provisional Registration No', noNextRef: true, fields: [{ k: 'ref' },
     { k: 'afterDays', label: 'Days after Offer Letter', optional: true, placeholder: 'e.g. 15' }] },
+  { name: 'Course Work Completion Marksheet', refLabel: 'S.no', fields: [{ k: 'ref' }, { k: 'date', label: 'Date of Issue' }] },
   { name: 'Allocation of Guide / Supervisor', fields: [{ k: 'ref' }, { k: 'date', label: 'Date of Issue' }] },
   { name: 'Admission Confirmation and Research Proposal', fields: [{ k: 'ref' }, { k: 'date', label: 'Date of Issue' }] },
-  { name: 'Course Work Completion Marksheet', refLabel: 'S.no', fields: [{ k: 'ref' }, { k: 'date', label: 'Date of Issue' }] },
   { name: 'Thesis Submission Letter', fields: [{ k: 'date', label: 'Date of Issue' }] },
   { name: 'Final Viva - Voce Intimation Letter', fields: [{ k: 'ref' }, { k: 'date', label: 'Date of Issue' }] },
   { name: 'Notification', fields: [{ k: 'ref' }, { k: 'date', label: 'Date of Issue' }] },
@@ -68,7 +68,7 @@ const DETAILS = `Name of the Scholar | **{Name}**
 Father's Name | {Father's Name}
 Provisional Registration No. | {Registration No}
 Programme | {Programme}
-Subject / Specialization | {Department}
+Subject / Specialization | {Specialization}
 Session | {Session}`
 
 export const STANDARD_FORMATS = {
@@ -230,7 +230,7 @@ Name of the Scholar | **{Name}**
 Father's Name | {Father's Name}
 Provisional Registration No. | **{Ref No}**
 S.No. | **{S No}**
-Subject / Specialization | {Department}
+Subject / Specialization | {Specialization}
 Title of the Thesis | **{Thesis Title}**
 
 This is to certify that the above-named scholar has fulfilled all the requirements of the Ph.D. Regulations of the University and has been awarded the degree of **Doctor of Philosophy (Ph.D.)** of ${UNI}.
@@ -267,7 +267,10 @@ const FACTS = {
   'Application No': s => s.admission_number,
   'Programme': s => s.programs?.program_name || s.program_name || 'Ph.D.',
   'Stream': s => s.stream,
-  'Department': s => s.specialization || s.departments?.name,
+  'Specialization': s => s.specialization || s.departments?.name,
+  // The entry form's "Department of"; a candidate entered before it had the box
+  // prints the specialization, as it always did.
+  'Department': s => s.department_of || s.specialization || s.departments?.name,
   'Session': s => s.academic_sessions?.session_name || s.session_name || s.academic_year,
 }
 const LETTER_FACTS = {

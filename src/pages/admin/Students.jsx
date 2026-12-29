@@ -625,9 +625,10 @@ export default function Students() {
     if (lookup) return view === 'all' || inTab(s, view)
     return onRR ? rrOf[s.id] === rrTab : inTab(s, statusFilter)
   })
-  // "Sem 1, 2" — the semesters with a declared result ('done') or to come ('left').
+  // "Sem 1, 2" — the semesters with a declared result ('done') or to come
+  // ('left'). On the RR tab one with its admit card issued is done already.
   const semText = (s, part) => {
-    const sems = semesterProgress(s, reRegGate?.results)?.[part] || []
+    const sems = semesterProgress(s, reRegGate?.results, onRR ? admitCards : null)?.[part] || []
     return sems.length ? `Sem ${sems.join(', ')}` : ''
   }
   // The number on each tab, within the filters and search above it. None where

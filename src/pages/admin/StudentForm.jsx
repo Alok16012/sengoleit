@@ -404,7 +404,7 @@ const emptyForm = {
   session_id: '', mode_id: '', university_id: '',
   center_id: '', center_name: '',
   department_id: '', programme_id: '', course_code: '',
-  semester_year: '', academic_year: '', specialization: '', stream: '',
+  semester_year: '', academic_year: '', specialization: '', stream: '', department_of: '',
   enrollment_no: '', admission_number: '', registration_no: '',
   login_password: '',
   bank_account_holder: '', bank_account_number: '', ifsc_code: '', bank_branch: '',
@@ -1995,6 +1995,11 @@ export default function StudentForm({ viewOnly = false }) {
                   Account Dept after account verification, so they are not shown
                   on the admission form. */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {isPhd && (
+                  <Input label="Department of" placeholder="e.g. Management, Zoology, Sanskrit"
+                    value={form.department_of} onChange={set('department_of')}
+                    readOnly={isReadOnly || isLocked('department_of')} />
+                )}
                 <Input
                   label="Application Number"
                   placeholder={isAdmin ? '' : '—'}

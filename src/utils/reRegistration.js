@@ -121,10 +121,15 @@ export function reRegState(student, { reReg, endDates, admitCards, results } = {
 // are not known. A failed semester is still to be done. A lateral entry has no
 // results for the semesters it skipped, so its own first one is where the
 // count starts.
-export function semesterProgress(student, results) {
+//
+// With `admitCards` (the RR tab) a semester counts as done once its admit card
+// is issued, result or not: every one up to the last card.
+export function semesterProgress(student, results, admitCards) {
   const total = Number(student?.programs?.duration) || 0
   if (!total || !results) return null
+  const lastCard = Math.max(0, ...(admitCards?.[student.id] || []).map(c => Number(c.semester) || 0))
   const passed = n => {
+    if (n <= lastCard) return true
     const st = String(results[`${student.id}__${n}`]?.status || '')
     return !!st && st !== 'Pending' && !/fail/i.test(st)
   }

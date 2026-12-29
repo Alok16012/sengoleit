@@ -81,26 +81,31 @@ export default function ResearchMasterPanel({ letters, sessions, canEdit, sel, o
 
   const req = <span className="text-red-500">*</span>
   const opt = <span className="font-normal text-gray-400"> — optional</span>
-  const label = 'block text-[11px] font-semibold text-gray-600 mb-1'
+  // Name, box and note each keep their own line across the row, so a long name
+  // or a warning under one box does not push it out of line with the others.
+  const label = 'grid grid-rows-subgrid row-span-3 gap-y-0 content-start mb-3 text-[11px] font-semibold text-gray-600'
+  const nameLine = 'self-end mb-1.5'
   const series = (text, pk, nk) => {
     const empty = !String(entry[pk] || '').trim(), digits = /\d$/.test(String(entry[pk] || '').trim())
     return [
-      <label key={pk} className={label}>{text} (prefix) {req}
+      <label key={pk} className={label}><span className={nameLine}>{text} (prefix) {req}</span>
         <input value={entry[pk] || ''} disabled={!open} onChange={e => set({ [pk]: e.target.value })} placeholder="SIU/DR/AL/26/"
-          className={`${inp} mt-1 font-normal ${open && (digits || empty) ? 'border-amber-400 bg-amber-50' : ''}`} />
-        {empty && <span className="block text-[10px] font-normal text-amber-700 mt-1">No prefix — the letter cannot be numbered</span>}
-        {digits && open && pk === 'prefix' && (
-          <button type="button" onClick={() => { const f = migratePrefix(entry); set({ prefix: f.prefix, nextNum: f.nextNum }) }}
-            className="text-[10px] font-semibold text-[#933d18] underline">
-            Fix → {String(entry.prefix || '').replace(/\d+$/, '')}{reference('', migratePrefix(entry).nextNum)}
-          </button>
-        )}
+          className={`${inp} font-normal ${open && (digits || empty) ? 'border-amber-400 bg-amber-50' : ''}`} />
+        <span>
+          {empty && <span className="block text-[10px] font-normal text-amber-700 mt-1">No prefix — the letter cannot be numbered</span>}
+          {digits && open && pk === 'prefix' && (
+            <button type="button" onClick={() => { const f = migratePrefix(entry); set({ prefix: f.prefix, nextNum: f.nextNum }) }}
+              className="text-[10px] font-semibold text-[#933d18] underline">
+              Fix → {String(entry.prefix || '').replace(/\d+$/, '')}{reference('', migratePrefix(entry).nextNum)}
+            </button>
+          )}
+        </span>
       </label>,
-      <label key={nk} className={label}>Next No.
-        <input type="number" min="0" value={entry[nk] ?? 1} disabled={!open} onChange={e => set({ [nk]: e.target.value })} className={`${inp} mt-1 font-normal`} />
+      <label key={nk} className={label}><span className={nameLine}>Next No.</span>
+        <input type="number" min="0" value={entry[nk] ?? 1} disabled={!open} onChange={e => set({ [nk]: e.target.value })} className={`${inp} font-normal`} />
       </label>,
-      !spec.noNextRef && <div key={`${nk}-r`}>
-        <p className={label}>Next Reference</p>
+      !spec.noNextRef && <div key={`${nk}-r`} className={label}>
+        <p className={nameLine}>Next Reference</p>
         <p className="px-3 py-2 rounded-xl bg-white border border-dashed border-gray-200 font-mono text-sm font-bold text-[#933d18] truncate">{reference(entry[pk], entry[nk] ?? 1)}</p>
       </div>,
     ]
@@ -217,23 +222,23 @@ export default function ResearchMasterPanel({ letters, sessions, canEdit, sel, o
                   onEdit={() => setEditing(true)} onDelete={own ? () => remove(own) : null} deleteTitle={`Delete the ${phdDocLabel(doc)} settings`} />}
               </div>
             </div>
-            <div className="grid sm:grid-cols-3 lg:grid-cols-6 gap-3 items-start">
+            <div className="grid sm:grid-cols-3 lg:grid-cols-6 gap-x-3 gap-y-0">
               {spec.fields.flatMap(f => {
                 if (f.k === 'ref') return series(spec.refLabel || 'Ref No', 'prefix', 'nextNum')
                 if (f.k === 'ref2') return series(spec.ref2Label || 'S.no', 'prefix2', 'nextNum2')
                 return (
-                  <label key={f.k} className={`${label} ${f.k === 'examCentre' ? 'sm:col-span-2' : ''}`}>{f.label} {f.optional ? opt : req}
+                  <label key={f.k} className={`${label} ${f.k === 'examCentre' ? 'sm:col-span-2' : ''}`}><span className={nameLine}>{f.label} {f.optional ? opt : req}</span>
                     <input type={DATES.includes(f.k) ? 'date' : f.k === 'afterDays' ? 'number' : 'text'} min={f.k === 'afterDays' ? 0 : undefined} value={entry[f.k] ?? ''} disabled={!open}
-                      onChange={e => set({ [f.k]: e.target.value })} placeholder={f.placeholder || ''} className={`${inp} mt-1 font-normal`} />
+                      onChange={e => set({ [f.k]: e.target.value })} placeholder={f.placeholder || ''} className={`${inp} font-normal`} />
                   </label>
                 )
               })}
             </div>
             {doc === 'Enrollment Certificate' && (
-              <p className="text-[11px] text-gray-500 mt-3">The Date of Issue is asked in Candidates when the Registration / ID Card is generated. The days are counted from the Offer Letter’s Date of Issue of the same session; it cannot be generated before they are over. Empty = no waiting.</p>
+              <p className="text-[11px] text-gray-500">The Date of Issue is asked in Candidates when the Registration / ID Card is generated. The days are counted from the Offer Letter’s Date of Issue of the same session; it cannot be generated before they are over. Empty = no waiting.</p>
             )}
             {entry.testDate2 && spec.fields.some(f => f.k === 'testDate2') && (
-              <p className="text-[11px] text-gray-500 mt-3">Two sittings set — issuing this letter will ask which sitting the candidate gets.</p>
+              <p className="text-[11px] text-gray-500">Two sittings set — issuing this letter will ask which sitting the candidate gets.</p>
             )}
 
             {!spec.noFormat && (
