@@ -1,6 +1,7 @@
 import { formatDate } from './formatDate'
 import { academicYearOf } from './courseDuration'
 import qrcode from 'qrcode-generator'
+import { renderFormat, phdDocLabel } from './phdDocs'
 
 // Use the app's own bundled logo. Cards render in a window.open popup whose
 // base URL is about:blank, so a root-relative path won't resolve — build an
@@ -15,11 +16,11 @@ export const SIGNATURE_URL = (typeof window !== 'undefined' ? window.location.or
 const CONTROLLER_SIGNATURE_URL = (typeof window !== 'undefined' ? window.location.origin : '') + '/assets/certificate-signature.png'
 
 // The Registrar's signature block — used on every letter signed by the Registrar.
-function registrarSignBlock(bold) {
+function registrarSignBlock(bold, size = 13) {
   const w = bold ? 700 : 400
   return `
     <img src="${SIGNATURE_URL}" alt="" style="height:42px;width:auto;display:block;margin:0 0 2px;" onerror="this.style.display='none'"/>
-    <div style="font-size:13px;color:#000;font-weight:${w};line-height:1.5;">
+    <div style="font-size:${size}px;color:#000;font-weight:${w};line-height:${size > 13 ? 1.15 : 1.5};">
       <p style="margin:0;">Registrar</p>
       <p style="margin:0;">${UNI_NAME}</p>
     </div>`
@@ -699,10 +700,7 @@ export function generateHallTicket(s, opts = {}) {
     </table>
 
     <div style="margin-top:6px;">
-      <p style="font-size:13px;font-weight:700;color:#000;margin:0 0 2px;">Note:</p>
-      <p style="font-size:13px;font-weight:700;color:#000;line-height:1.45;margin:0;">
-        The Photo ID Proof along with the Hall-ticket shall be submitted at the time of reporting at the Examination Centre
-      </p>
+      ${renderFormat('Hall Ticket', opts.format, s, opts)}
     </div>
 
     <!-- Signature strip: candidate left, registrar right. -->
@@ -731,7 +729,24 @@ export function generateHallTicket(s, opts = {}) {
 // Render a PhD document on the official Sengol letterhead (A4). The letterhead
 // image already carries the header, watermark, footer and the "Ref. No." /
 // "Date:" labels — we overlay their values and drop the body in the middle.
-function letterheadDoc(docTitle, studentName, refNo, dateStr, bodyHtml) {
+// The Certificate of Provisional Ph.D. Registration has the University's own
+// sheet: another letterhead, the date alone under it, and wider lines.
+const CERTIFICATE_LETTERHEAD_URL = (typeof window !== 'undefined' ? window.location.origin : '') + '/assets/letterhead-certificate.jpg'
+const refDateHead = (refNo, dateStr) => `
+    <!-- The letterhead's own printed "Ref. No. ......" / "Date: ......" rules
+         proved impossible to sit values on reliably across machines. So: cover
+         that strip with white (the artwork there is plain — measured from
+         letterhead.jpg; the gold leaf ends above it) and print our own labels
+         WITH the values, aligned to each other by construction. -->
+    <div style="position:absolute;top:15.55%;left:5%;right:5%;height:3.15%;background:#fff;z-index:1;"></div>
+    <div style="position:absolute;top:16.35%;left:9.5%;right:8.5%;z-index:2;display:flex;justify-content:space-between;align-items:baseline;font-family:'Times New Roman',Times,serif;font-size:13px;color:#000;">
+      <span style="white-space:nowrap;">Ref. No.: <strong>${v(refNo)}</strong></span>
+      <span style="white-space:nowrap;">Date: <strong>${v(dateStr)}</strong></span>
+    </div>`
+const dateOnlyHead = dateStr => `
+    <div style="position:absolute;top:19.75%;left:69.3%;z-index:2;font-size:15px;color:#000;white-space:nowrap;font-family:Calibri,Carlito,Arial,sans-serif;">Date : <strong style="font-family:'Times New Roman',Times,serif;border-bottom:1.5px dotted #000;">${v(dateStr)}</strong></div>`
+
+function letterheadDoc(docTitle, studentName, refNo, dateStr, bodyHtml, certificate = false) {
   return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/>
   <title>${docTitle} — ${v(studentName)}</title>${baseStyle}
   <style>
@@ -746,120 +761,41 @@ function letterheadDoc(docTitle, studentName, refNo, dateStr, bodyHtml) {
 <body style="background:#e9e9e9;">
   ${printBtn()}
   <div class="sheet" style="position:relative;width:794px;height:1120px;margin:0 auto;background:#fff;box-shadow:0 6px 24px rgba(0,0,0,0.18);overflow:hidden;">
-    <img src="${LETTERHEAD_URL}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:fill;z-index:0;" onerror="this.style.display='none'"/>
-    <!-- The letterhead's own printed "Ref. No. ......" / "Date: ......" rules
-         proved impossible to sit values on reliably across machines. So: cover
-         that strip with white (the artwork there is plain — measured from
-         letterhead.jpg; the gold leaf ends above it) and print our own labels
-         WITH the values, aligned to each other by construction. -->
-    <div style="position:absolute;top:15.55%;left:5%;right:5%;height:3.15%;background:#fff;z-index:1;"></div>
-    <div style="position:absolute;top:16.35%;left:9.5%;right:8.5%;z-index:2;display:flex;justify-content:space-between;align-items:baseline;font-family:'Times New Roman',Times,serif;font-size:13px;color:#000;">
-      <span style="white-space:nowrap;">Ref. No.: <strong>${v(refNo)}</strong></span>
-      <span style="white-space:nowrap;">Date: <strong>${v(dateStr)}</strong></span>
-    </div>
+    <img src="${certificate ? CERTIFICATE_LETTERHEAD_URL : LETTERHEAD_URL}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:fill;z-index:0;" onerror="this.style.display='none'"/>
+    ${certificate ? dateOnlyHead(dateStr) : refDateHead(refNo, dateStr)}
     <!-- Body sits between the Ref/Date rule and the footer bar (starts ~94.6%). -->
-    <div style="position:absolute;top:19.6%;left:9.5%;right:8.5%;bottom:9%;z-index:2;font-family:'Times New Roman',Times,serif;">
-      ${bodyHtml}
+    <div id="letter-area" style="position:absolute;${certificate ? 'top:23%;left:7.7%;right:3.6%;' : 'top:19.6%;left:9.5%;right:8.5%;'}bottom:6.5%;z-index:2;font-family:'Times New Roman',Times,serif;">
+      <div id="letter-body">${bodyHtml}</div>
     </div>
   </div>
+  <script>
+    // Wording longer than the page is made smaller until it clears the footer.
+    (function () {
+      var area = document.getElementById('letter-area'), body = document.getElementById('letter-body')
+      function fit() { for (var z = 1; z > 0.5; z -= 0.02) { body.style.zoom = z; if (body.getBoundingClientRect().height <= area.getBoundingClientRect().height) return } }
+      fit(); window.addEventListener('load', fit)
+    })()
+  </script>
 </body></html>`
 }
 
-const docDetailRow = (label, value) => `<tr>
-  <td style="width:150px;font-size:11px;color:#333;font-weight:700;padding:3px 0;vertical-align:top;">${label}</td>
-  <td style="font-size:11px;color:#111;padding:3px 0;vertical-align:top;">: &nbsp;${v(value)}</td>
-</tr>`
-
 export function generateOfferLetter(s, opts = {}) {
-  const refNo = opts.refNo || s.admission_number || s.enrollment_no
-  const dateStr = opts.date || fmtDate(new Date())
-
-  const P = 'font-size:12.5px;color:#000;line-height:1.5;margin:0 0 9px;text-align:justify;'
-  const body = `
-    <div style="text-align:center;margin-bottom:14px;">
-      <span style="font-size:16px;font-weight:700;color:#000;letter-spacing:0.02em;text-decoration:underline;">Ph.D. ADMISSION OFFER LETTER</span>
-    </div>
-    <p style="font-size:13px;color:#000;margin:0 0 10px;">Name of the Candidate : <strong>${v(s.student_name)}</strong></p>
-    <p style="font-size:12.5px;color:#000;font-weight:700;margin:0 0 2px;">Dear Applicant,</p>
-    <p style="font-size:12.5px;color:#000;font-weight:700;margin:0 0 9px;">Congratulations!</p>
-    <p style="${P}">
-      We are pleased to inform you that you have been provisionally selected for admission to the Ph.D. Programme at ${UNI_NAME} based on your performance in the Entrance Test and/or Interview. Your admission is offered subject to the following terms and conditions:
-    </p>
-    <p style="${P}">
-      You are requested to confirm your acceptance of this Admission Offer by depositing the prescribed fee within the stipulated time. Payment of the fee may be made through Online Transfer / Demand Draft in favour of "${UNI_NAME}", payable at Singtam, Sikkim. Candidates paying through Demand Draft must mention their Name and Application/Enrollment Number on the reverse side of the Demand Draft.
-    </p>
-    <p style="font-size:12.5px;color:#000;line-height:1.5;margin:0 0 5px;">At the time of registration, you are required to produce the following original documents:</p>
-    <ol style="font-size:12.5px;color:#000;line-height:1.5;margin:0 0 9px 22px;padding:0;">
-      <li style="margin-bottom:4px;">Admission Offer Letter.</li>
-      <li style="margin-bottom:4px;">Original and self-attested copies of 10th, 12th, Graduation and Master's Degree mark sheets and certificates (NET/JRF/SET/GATE/M.Phil./SLET Certificate, if applicable).</li>
-      <li style="margin-bottom:4px;">Transfer Certificate/Migration Certificate from the last institution attended.</li>
-      <li style="margin-bottom:4px;">Migration Certificate (if the qualifying degree is from another University).</li>
-      <li style="margin-bottom:4px;">No Objection Certificate (NOC) from the Employer/Department, if applicable.</li>
-    </ol>
-    <p style="${P}">
-      Please note that this admission is purely provisional and is subject to verification of all original documents and fulfilment of the University's eligibility criteria and Ph.D. Regulations.
-    </p>
-    <p style="${P}">
-      The University reserves the right to cancel the admission at any stage if any information or document submitted by the candidate is found to be false or misleading.
-    </p>
-    <p style="${P}">
-      Your acceptance of this offer shall be deemed as your agreement to abide by the Statutes, Ordinances, Rules, Regulations and decisions of ${UNI_NAME}. If you have any queries, please feel free to contact us.
-    </p>
-    <div style="font-size:12.5px;color:#000;margin-top:20px;line-height:1.5;">
-      <p style="margin:0 0 10px;">Yours faithfully,</p>
-      ${registrarSignBlock(false)}
-    </div>
-    <p style="font-size:11px;color:#000;margin-top:12px;line-height:1.45;">
-      <strong>Note:</strong> Candidates are advised to keep sufficient self-attested copies of all original certificates before submitting them for verification. Original documents will be returned after verification.
-    </p>`
-  openWindow(letterheadDoc('Offer Letter', s.student_name, refNo, dateStr, body), 'Offer Letter')
+  printLetter(s, 'Offer Letter', 'Offer Letter', opts, registrarSignBlock(false))
 }
 
-/* ───────────────────────────────────────────────────
-   5. PhD ENTRANCE CLEARANCE CERTIFICATE
-─────────────────────────────────────────────────── */
+/* Ph.D Entrance Clearance Certificate — the entrance-test date is not stored on
+   the student; without one a rule is left to fill in by hand. */
 export function generateEntranceClearance(s, opts = {}) {
-  const prog = s.programs?.program_name || s.program_name || '—'
-  const sess = s.academic_sessions?.session_name || s.session_name || s.academic_year || '—'
-  const dept = s.departments?.name || '—'
+  printLetter(s, 'Entrance Certificate', 'Entrance Clearance Certificate', opts, registrarSignBlock(true))
+}
+
+// One letter on the letterhead, in the wording of the Master Panel (opts.format)
+// or the standard one.
+function printLetter(s, docName, title, opts, signature, certificate = false) {
   const refNo = opts.refNo || s.admission_number || s.enrollment_no
-  const dateStr = opts.date || fmtDate(new Date())
-
-  // The entrance-test date is not stored on the student — print it when supplied,
-  // otherwise leave a rule to fill in by hand (as on the printed certificate).
-  const testDate = opts.testDate
-    ? `<strong>${v(opts.testDate)}</strong>`
-    : '<span style="display:inline-block;min-width:150px;border-bottom:1px solid #000;">&nbsp;</span>'
-
-  const P = 'font-size:13px;color:#000;line-height:1.6;margin:0 0 13px;'
-  const body = `
-    <div style="text-align:center;margin:54px 0 26px;">
-      <span style="font-size:15.5px;font-weight:700;color:#000;text-decoration:underline;">Ph.D. ENTRANCE CLEARANCE CERTIFICATE</span>
-    </div>
-    <p style="font-size:13px;color:#000;margin:0 0 16px;">Name of the Candidate: <span style="font-weight:700;">${v(s.student_name)}</span></p>
-    <p style="font-size:13px;color:#000;font-weight:700;margin:0 0 14px;">Dear Scholar,</p>
-    <p style="${P}">
-      We are pleased to inform you that, based on your performance in the <strong>Ph.D. Entrance Test</strong>
-      conducted on ${testDate}, you have successfully qualified for admission to the
-      <strong>Ph.D. Programme</strong> of the University.
-    </p>
-    <p style="${P}">
-      You are hereby provisionally offered admission, subject to the completion of all admission formalities.
-      To confirm your admission, kindly submit the duly filled application form along with the prescribed
-      documents and applicable fees within <strong>30 days</strong> from the date of issuance of this certificate.
-    </p>
-    <p style="${P}">
-      After successful enrolment, you will be required to attend the prescribed <strong>Coursework</strong> as an
-      essential component of the Ph.D. Programme, in accordance with the University regulations.
-    </p>
-    <p style="${P}margin-top:24px;">
-      We congratulate you on your achievement and wish you success in your research journey.
-    </p>
-    <p style="font-size:13px;color:#000;font-weight:700;margin:36px 0 0;">With best wishes,</p>
-    <div style="margin-top:30px;">
-      ${registrarSignBlock(true)}
-    </div>`
-  openWindow(letterheadDoc('Entrance Clearance Certificate', s.student_name, refNo, dateStr, body), 'Entrance Clearance Certificate')
+  const date = opts.date || fmtDate(new Date())
+  const body = renderFormat(docName, opts.format, s, { ...opts, refNo, date }, signature)
+  openWindow(letterheadDoc(title, s.student_name, refNo, date, body, certificate), title)
 }
 
 /* ───────────────────────────────────────────────────
@@ -1902,137 +1838,19 @@ export function generateConsolidatedMarksheet(s, sems = [], opts = {}) {
 }
 
 /* ───────────────────────────────────────────────────
-   Ph.D DOCUMENTS AFTER ENROLMENT — one generator for the later letters the
-   Research Dept issues (Enrollment Certificate through Compliance
-   Certificate). Same letterhead and Registrar signature as the Offer Letter.
-   Facts the database does not hold — guide's name, thesis title, viva date —
-   come in through opts.extra; left blank they print as a rule to fill by hand.
+   Ph.D DOCUMENTS AFTER REGISTRATION — the later letters the Research Dept
+   issues, on the same letterhead. Their wording is in utils/phdDocs.js.
 ─────────────────────────────────────────────────── */
-const blankRule = (w = 170) => `<span style="display:inline-block;min-width:${w}px;border-bottom:1px solid #000;">&nbsp;</span>`
-const filled = (val, w) => (val && String(val).trim() ? `<strong>${esc(String(val).trim())}</strong>` : blankRule(w))
-
-function phdDetails(s, rows) {
-  const tr = (label, value) => `<tr>
-    <td style="width:190px;font-size:12.5px;color:#000;font-weight:700;padding:3px 0;vertical-align:top;">${label}</td>
-    <td style="font-size:12.5px;color:#000;padding:3px 0;vertical-align:top;">: &nbsp;${value}</td></tr>`
-  const base = [
-    ['Name of the Scholar', `<strong>${v(s.student_name)}</strong>`],
-    ["Father's Name", v(s.fathers_name)],
-    ['Provisional Registration No.', v(s.enrollment_no)],
-    ['Programme', v(s.programs?.program_name || s.program_name || 'Ph.D.')],
-    ['Subject / Specialization', v(s.specialization || s.departments?.name)],
-    ['Session', v(s.academic_sessions?.session_name || s.session_name || s.academic_year)],
-  ]
-  return `<table style="border-collapse:collapse;margin:0 0 14px;">${[...base, ...(rows || [])].map(([l, val]) => tr(l, val)).join('')}</table>`
-}
-
-const PHD_DOC_BODIES = {
-  'Enrollment Certificate': (s, o, P) => `
-    ${phdDetails(s)}
-    <p style="${P}">This is to certify that the above-named scholar has been duly enrolled in the <strong>Ph.D. Programme</strong> of ${UNI_NAME} for the session mentioned above, after verification of the documents submitted and payment of the prescribed fee.</p>
-    <p style="${P}">The enrolment is provisional and is governed by the Ph.D. Regulations of the University. The scholar is required to complete the prescribed Course Work and to abide by all the rules and regulations of the University during the period of research.</p>
-    <p style="${P}">This certificate is issued on the request of the scholar for whatever purpose it may serve.</p>`,
-
-  'Admission Confirmation and Research Proposal': (s, o, P) => `
-    ${phdDetails(s)}
-    <p style="${P}">With reference to your application and the completion of the admission formalities, we are pleased to confirm your admission to the <strong>Ph.D. Programme</strong> of ${UNI_NAME}.</p>
-    <p style="${P}">You are now required to prepare and submit your <strong>Research Proposal (Synopsis)</strong> in the prescribed format, in consultation with your Research Supervisor, for presentation before the Research Advisory Committee (RAC). The proposal should state the proposed title, objectives, review of literature, research methodology and expected outcome of the research.</p>
-    <p style="${P}">The Research Proposal is to be submitted on or before ${filled(o.extra?.lastDate, 150)}. The research work shall formally commence on approval of the proposal by the Committee.</p>
-    <p style="${P}">We wish you all success in your research.</p>`,
-
-  'Course Work Completion Marksheet': (s, o, P) => {
-    const papers = ['Research Methodology', 'Research and Publication Ethics', 'Review of Literature / Subject Specific Paper']
-    const cell = 'border:1px solid #000;padding:6px 8px;font-size:12px;color:#000;'
-    return `
-    ${phdDetails(s)}
-    <p style="${P}">This is to certify that the above-named scholar has completed the Ph.D. Course Work prescribed by the University and has secured the following marks:</p>
-    <table style="border-collapse:collapse;width:100%;margin:0 0 14px;">
-      <tr><th style="${cell}width:40px;">S.No.</th><th style="${cell}text-align:left;">Paper</th><th style="${cell}width:90px;">Max. Marks</th><th style="${cell}width:110px;">Marks Obtained</th><th style="${cell}width:70px;">Result</th></tr>
-      ${papers.map((p, i) => `<tr><td style="${cell}text-align:center;">${i + 1}</td><td style="${cell}">${p}</td><td style="${cell}text-align:center;">100</td><td style="${cell}"></td><td style="${cell}"></td></tr>`).join('')}
-      <tr><td style="${cell}" colspan="2"><strong>Total</strong></td><td style="${cell}text-align:center;"><strong>300</strong></td><td style="${cell}"></td><td style="${cell}"></td></tr>
-    </table>
-    <p style="${P}">Minimum pass marks in each paper are as per the Ph.D. Regulations of the University. On successful completion of the Course Work the scholar is eligible to proceed with the research work.</p>`
-  },
-
-  'Allocation of Guide / Supervisor': (s, o, P) => `
-    ${phdDetails(s)}
-    <p style="${P}">On the recommendation of the Research Advisory Committee, ${filled(o.extra?.guide, 220)} has been allocated as the <strong>Research Guide / Supervisor</strong> of the above-named scholar for the Ph.D. Programme.</p>
-    <p style="${P}">The scholar shall carry out the research work under the guidance and supervision of the allocated Guide, maintain regular contact, and submit the six-monthly progress reports through the Guide as required by the Ph.D. Regulations of the University.</p>
-    <p style="${P}">Any change of Guide / Supervisor shall be made only with the approval of the University.</p>`,
-
-  'Thesis Submission Letter': (s, o, P) => `
-    ${phdDetails(s, [['Title of the Thesis', filled(o.extra?.title, 260)]])}
-    <p style="${P}">This is to acknowledge that the above-named scholar has submitted the Ph.D. Thesis to the University for evaluation, along with the plagiarism report, the soft copy and the certificate of the Research Guide, as required by the Ph.D. Regulations.</p>
-    <p style="${P}">The thesis will now be sent to the examiners appointed by the University. The scholar will be informed of the date of the Final Viva-Voce examination in due course.</p>`,
-
-  'Final Viva - Voce Intimation Letter': (s, o, P) => `
-    ${phdDetails(s, [['Title of the Thesis', filled(o.extra?.title, 260)]])}
-    <p style="${P}">We are pleased to inform you that the evaluation reports of your Ph.D. Thesis have been received and found satisfactory. Your <strong>Final Viva-Voce Examination</strong> has accordingly been scheduled as under:</p>
-    <table style="border-collapse:collapse;margin:0 0 14px 20px;">
-      <tr><td style="width:120px;font-size:12.5px;font-weight:700;padding:3px 0;">Date</td><td style="font-size:12.5px;padding:3px 0;">: &nbsp;${filled(o.extra?.vivaDate, 160)}</td></tr>
-      <tr><td style="font-size:12.5px;font-weight:700;padding:3px 0;">Time</td><td style="font-size:12.5px;padding:3px 0;">: &nbsp;${filled(o.extra?.vivaTime, 160)}</td></tr>
-      <tr><td style="font-size:12.5px;font-weight:700;padding:3px 0;">Venue</td><td style="font-size:12.5px;padding:3px 0;">: &nbsp;${filled(o.extra?.vivaVenue, 260)}</td></tr>
-    </table>
-    <p style="${P}">You are requested to be present at the venue at least 30 minutes before the scheduled time, with this letter, your identity card and a copy of your thesis, and to prepare a presentation of your research work.</p>`,
-
-  'Notification': (s, o, P) => `
-    <div style="text-align:center;margin:0 0 12px;"><span style="font-size:14px;font-weight:700;text-decoration:underline;">NOTIFICATION</span></div>
-    <p style="${P}">On the basis of the reports of the examiners and the recommendation of the Board of the Final Viva-Voce Examination, it is hereby notified that the scholar named below has <strong>successfully completed</strong> all the requirements for the award of the degree of <strong>Doctor of Philosophy (Ph.D.)</strong> of ${UNI_NAME}.</p>
-    ${phdDetails(s, [['Title of the Thesis', filled(o.extra?.title, 260)], ['Research Guide', filled(o.extra?.guide, 220)]])}
-    <p style="${P}">The degree shall be conferred on the scholar at the ensuing Convocation of the University. This notification is issued with the approval of the competent authority.</p>`,
-
-  'Provisional Certificate': (s, o, P) => `
-    ${phdDetails(s, [['Registration No.', filled(o.refNo)], ['S.No.', filled(o.ref2)], ['Title of the Thesis', filled(o.extra?.title, 260)]])}
-    <p style="${P}">This is to certify that the above-named scholar has fulfilled all the requirements prescribed for the degree of <strong>Doctor of Philosophy (Ph.D.)</strong> of ${UNI_NAME} and has been found eligible for its award.</p>
-    <p style="${P}">The degree will be formally conferred at the next Convocation of the University. This Provisional Certificate is valid until the Degree Certificate is issued.</p>`,
-
-  'Title of Thesis': (s, o, P) => `
-    ${phdDetails(s, [['Provisional Registration No.', filled(o.refNo)], ['S.No.', filled(o.ref2)]])}
-    <p style="${P}">On the recommendation of the Research Advisory Committee, the University hereby approves the following as the title of the Ph.D. Thesis of the above-named scholar:</p>
-    <p style="font-size:13.5px;color:#000;line-height:1.6;margin:0 0 14px;text-align:center;padding:10px 14px;border:1px solid #000;">${filled(o.extra?.title, 420)}</p>
-    <p style="${P}">The scholar shall carry out the research and submit the thesis under this title. Any change in the title shall require the prior approval of the University.</p>`,
-
-  'Compliance Certificate': (s, o, P) => `
-    ${phdDetails(s)}
-    <p style="${P}">This is to certify that the above-named scholar has complied with all the requirements of the Ph.D. Regulations of ${UNI_NAME}, including the Course Work, the minimum period of research, the pre-submission seminar, the publication requirements and the plagiarism check of the thesis as per the UGC norms.</p>
-    <p style="${P}">The scholar is accordingly permitted to submit the Ph.D. Thesis to the University for evaluation.</p>`,
-}
-
-// Which later documents ask for which extra facts, so the page can prompt for them.
-export const PHD_DOC_EXTRAS = {
-  'Admission Confirmation and Research Proposal': [['lastDate', 'Last date to submit the Research Proposal']],
-  'Allocation of Guide / Supervisor': [['guide', "Guide / Supervisor's name"]],
-  'Thesis Submission Letter': [['title', 'Title of the Thesis']],
-  'Final Viva - Voce Intimation Letter': [['title', 'Title of the Thesis'], ['vivaDate', 'Viva-Voce date'], ['vivaTime', 'Viva-Voce time'], ['vivaVenue', 'Viva-Voce venue']],
-  'Notification': [['title', 'Title of the Thesis'], ['guide', "Research Guide's name"]],
-  'Provisional Certificate': [['title', 'Title of the Thesis']],
-  'Title of Thesis': [['title', 'Title of the Thesis']],
-}
-export const LATER_PHD_DOCS = Object.keys(PHD_DOC_BODIES)
-
-// What a Ph.D document is CALLED on screen and in print. The stored key stays
-// 'Enrollment Certificate' — its reference series, issued numbers and Payment
-// Condition are all saved under that name — but it is issued as the
-// Registration Certificate.
-const PHD_DOC_LABELS = { 'Enrollment Certificate': 'Registration Certificate', 'Enrollment / ID Card': 'Registration / ID Card' }
-// Matched loosely: a name saved in the Master Panel may differ in case or spacing.
-const norm = n => String(n || '').trim().replace(/\s+/g, ' ').toLowerCase()
-export const phdDocLabel = name => {
-  const hit = Object.keys(PHD_DOC_LABELS).find(k => norm(k) === norm(name))
-  return hit ? PHD_DOC_LABELS[hit] : name
-}
-
 export function generatePhdDocument(s, docName, opts = {}) {
-  const make = PHD_DOC_BODIES[docName]
-  if (!make) return alert(`No print format for ${docName} yet.`)
-  const refNo = opts.refNo || s.enrollment_no || s.admission_number
-  const dateStr = opts.date || fmtDate(new Date())
-  const P = 'font-size:12.5px;color:#000;line-height:1.55;margin:0 0 10px;text-align:justify;'
-  const title = docName === 'Notification' ? '' : `
-    <div style="text-align:center;margin:6px 0 16px;">
-      <span style="font-size:15.5px;font-weight:700;color:#000;text-decoration:underline;text-transform:uppercase;">${esc(phdDocLabel(docName))}</span>
-    </div>`
-  const body = `${title}${make(s, { ...opts, refNo }, P)}
-    <div style="margin-top:26px;">${registrarSignBlock(true)}</div>`
-  openWindow(letterheadDoc(phdDocLabel(docName), s.student_name, refNo, dateStr, body), phdDocLabel(docName))
+  const certificate = docName === 'Enrollment Certificate'
+  printLetter(s, docName, phdDocLabel(docName), { ...opts, refNo: opts.refNo || s.enrollment_no },
+    certificate ? registrarSignBlock(false, 18.7) : registrarSignBlock(true), certificate)
+}
+
+// Any Ph.D document by name.
+export function printPhdDoc(s, docName, opts = {}) {
+  if (docName === 'Hall Ticket') return generateHallTicket(s, opts)
+  if (docName === 'Offer Letter') return generateOfferLetter(s, opts)
+  if (docName === 'Entrance Certificate') return generateEntranceClearance(s, opts)
+  return generatePhdDocument(s, docName, opts)
 }

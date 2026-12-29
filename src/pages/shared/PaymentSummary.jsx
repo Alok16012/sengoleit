@@ -31,13 +31,15 @@ function StatCard({ label, value, sub, color = 'gray', icon: Icon }) {
   )
 }
 
-// The discount coupons a student's fee was reduced by. The deductions are what
-// was left to pay, so these are shown beside them and never subtracted again.
+// The discount coupons a student's fee was reduced by; the deductions are what
+// was left to pay from the wallet. An Admission Coupon counts in the student's
+// Total Deducted (the center holds it like money); a Course Coupon does not.
+const admissionCoupon = s => Number(s.coupon_discount) || 0
 const couponsOf = s => [
-  { label: 'Admission Coupon', code: s.coupon_code, amount: Number(s.coupon_discount) || 0 },
+  { label: 'Admission Coupon', code: s.coupon_code, amount: admissionCoupon(s) },
   { label: 'Course Coupon', code: s.course_coupon_code, amount: Number(s.course_coupon_discount) || 0 },
 ].filter(c => c.amount > 0)
-const couponTotal = s => couponsOf(s).reduce((t, c) => t + c.amount, 0)
+const sum = list => list.reduce((t, c) => t + c.amount, 0)
 
 export default function PaymentSummary() {
   const { user, profile } = useAuth()
@@ -159,6 +161,7 @@ export default function PaymentSummary() {
   const entriesTotal = entries.reduce((sum, e) => sum + Number(e.amount || 0), 0)
   // The same lines, one row per student. Entries are newest first, so students
   // come out by their latest deduction.
+  const ranged = !!(range.from || range.to)
   const perStudent = [...entries.reduce((m, e) => {
     const g = m.get(e.student.id) || { student: e.student, lines: [], total: 0 }
     g.lines.push(e); g.total += Number(e.amount || 0)
@@ -166,9 +169,16 @@ export default function PaymentSummary() {
   }, new Map()).values(),
   // A coupon that covered the whole fee leaves no deduction to list. It has no
   // date either, so these are left out while a date range is chosen.
-  ...(itemised && !range.from && !range.to
-    ? filtered.filter(s => couponTotal(s) > 0 && !(ledger[s.id] || []).length).map(s => ({ student: s, lines: [], total: 0 })) : [])]
-  const couponsTotal = perStudent.reduce((t, g) => t + couponTotal(g.student), 0)
+  ...(itemised && !ranged
+    ? filtered.filter(s => couponsOf(s).length > 0 && !(ledger[s.id] || []).length).map(s => ({ student: s, lines: [], total: 0 })) : [])]
+    .map(g => {
+      // Coupons belong to the admission: with a date range they come only when
+      // the admission (or the refund of a coupon applied later) is in it.
+      const counted = !ranged || g.lines.some(e => ['admission', 'opening', 'coupon_refund'].includes(e.kind))
+      return { ...g, coupons: counted ? couponsOf(g.student) : [], all: g.total + (counted ? admissionCoupon(g.student) : 0) }
+    })
+  const couponsTotal = perStudent.reduce((t, g) => t + sum(g.coupons), 0)
+  const allTotal = perStudent.reduce((t, g) => t + g.all, 0)
   const money = n => (Number(n) < 0 ? `+ ${fmt(-n)}` : `− ${fmt(n)}`)
   const emptyText = search || range.from || range.to ? 'No results found' : 'No fee has been deducted yet.'
 
@@ -262,7 +272,7 @@ export default function PaymentSummary() {
             ...(centerFilter !== 'all' ? [`Center: ${centerOptions.find(c => c.id === centerFilter)?.center_name || ''}`] : []),
             ...(search.trim() ? [`Search: ${search.trim()}`] : []),
             ...dateRangeText('Deducted', range),
-            `Total: ${fmt(itemised ? entriesTotal : filtered.reduce((t, s) => t + Number(s.fee_collected || 0), 0))}`,
+            `Total: ${fmt(itemised ? (view === 'student' ? allTotal : entriesTotal) : filtered.reduce((t, s) => t + Number(s.fee_collected || 0), 0))}`,
           ]}
           columns={[
             ...(itemised && view === 'all' ? [{ header: 'Date', value: e => formatDate(e.created_at) }] : []),
@@ -273,9 +283,10 @@ export default function PaymentSummary() {
               { header: 'Fee Deducted', value: s => Number(s.fee_collected || 0), pdfValue: s => fmt(s.fee_collected) },
             ] : view === 'student' ? [
               { header: 'Deductions', value: g => g.lines.map(e => `${formatDate(e.created_at)} ${LEDGER_KIND_LABEL[e.kind] || e.kind}${e.term ? ` ${e.term}` : ''}: ${Number(e.amount)}`).join('; ') },
-              { header: 'Coupon Used', value: g => couponsOf(g.student).map(c => `${c.label}${c.code ? ` ${c.code}` : ''}: ${c.amount}`).join('; ') },
-              { header: 'Coupon Amount', value: g => couponTotal(g.student) || '', pdfValue: g => (couponTotal(g.student) ? fmt(couponTotal(g.student)) : '') },
-              { header: 'Total Deducted', value: g => g.total, pdfValue: g => fmt(g.total) },
+              { header: 'Coupon Used', value: g => g.coupons.map(c => `${c.label}${c.code ? ` ${c.code}` : ''}: ${c.amount}`).join('; ') },
+              { header: 'Coupon Amount', value: g => sum(g.coupons) || '', pdfValue: g => (g.coupons.length ? fmt(sum(g.coupons)) : '') },
+              { header: 'From Wallet', value: g => g.total, pdfValue: g => fmt(g.total) },
+              { header: 'Total Deducted (with Admission Coupon)', value: g => g.all, pdfValue: g => fmt(g.all) },
             ] : [
               { header: 'Deducted For', value: e => LEDGER_KIND_LABEL[e.kind] || e.kind },
               { header: 'Term', value: e => e.term || '' },
@@ -306,7 +317,7 @@ export default function PaymentSummary() {
               <Tr><Td colSpan={withCenter ? 8 : 7} className="text-center text-gray-400 py-12">{emptyText}</Td></Tr>
             ) : (
               <>
-                {perStudent.map(({ student: s, lines, total }, i) => (
+                {perStudent.map(({ student: s, lines, total, coupons, all }, i) => (
                   <Tr key={s.id}>
                     <Td className="text-gray-400 text-xs w-10">{i + 1}</Td>
                     <Td>
@@ -334,25 +345,31 @@ export default function PaymentSummary() {
                       </div>
                     </Td>
                     <Td>
-                      {couponsOf(s).length ? (
+                      {coupons.length ? (
                         <div className="space-y-1.5">
-                          {couponsOf(s).map(c => (
+                          {coupons.map(c => (
                             <div key={c.label} className="text-xs whitespace-nowrap">
                               <b className="text-emerald-700">{fmt(c.amount)}</b> <span className="text-gray-600">{c.label}</span>
                               {c.code && <p className="font-mono text-[10px] text-gray-400">{c.code}</p>}
                             </div>
                           ))}
-                          {couponsOf(s).length > 1 && <p className="text-xs font-bold text-gray-700 border-t border-gray-100 pt-1">Total {fmt(couponTotal(s))}</p>}
+                          {coupons.length > 1 && <p className="text-xs font-bold text-gray-700 border-t border-gray-100 pt-1">Total {fmt(sum(coupons))}</p>}
                         </div>
                       ) : <span className="text-xs text-gray-300">—</span>}
                     </Td>
-                    <Td><span className={`text-sm font-black whitespace-nowrap ${total < 0 ? 'text-emerald-600' : total ? 'text-red-600' : 'text-gray-400'}`}>{total ? money(total) : fmt(0)}</span></Td>
+                    <Td>
+                      <span className={`text-sm font-black whitespace-nowrap ${all < 0 ? 'text-emerald-600' : all ? 'text-red-600' : 'text-gray-400'}`}>{all ? money(all) : fmt(0)}</span>
+                      {all !== total && <p className="text-[10px] text-gray-400 whitespace-nowrap mt-0.5">Wallet {fmt(total)} + Coupon {fmt(all - total)}</p>}
+                    </Td>
                   </Tr>
                 ))}
                 <Tr>
                   <Td colSpan={withCenter ? 6 : 5} className="text-right font-bold text-gray-700">Total Deducted · {perStudent.length} student{perStudent.length === 1 ? '' : 's'}</Td>
                   <Td><span className="text-sm font-black text-emerald-700 whitespace-nowrap">{couponsTotal ? fmt(couponsTotal) : '—'}</span></Td>
-                  <Td><span className="text-sm font-black text-red-700 whitespace-nowrap">{money(entriesTotal)}</span></Td>
+                  <Td>
+                    <span className="text-sm font-black text-red-700 whitespace-nowrap">{money(allTotal)}</span>
+                    {allTotal !== entriesTotal && <p className="text-[10px] text-gray-400 whitespace-nowrap mt-0.5">Wallet {fmt(entriesTotal)} + Coupon {fmt(allTotal - entriesTotal)}</p>}
+                  </Td>
                 </Tr>
               </>
             )}

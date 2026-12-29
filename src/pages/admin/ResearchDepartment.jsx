@@ -4,17 +4,21 @@ import { Table, Thead, Tbody, Th, Td, Tr } from '../../components/ui/Table'
 import PageHeader from '../../components/ui/PageHeader'
 import ExportButtons from '../../components/ExportButtons'
 import Button from '../../components/ui/Button'
-import { Search, FlaskConical, FileCheck2, ShieldCheck, Settings2, Save, ToggleLeft, ToggleRight, Send, GraduationCap, BadgeCheck, Ticket, Trash2, Hash, CreditCard, IndianRupee, FileText, Wallet, Award } from 'lucide-react'
-import { generateOfferLetter, generateEntranceClearance, generateHallTicket, generateIDCard, generatePhdDocument, LATER_PHD_DOCS, PHD_DOC_EXTRAS, phdDocLabel } from '../../utils/generateStudentCards'
+import { Search, FlaskConical, FileCheck2, ShieldCheck, Settings2, Pencil, ToggleLeft, ToggleRight, Send, GraduationCap, BadgeCheck, Ticket, Trash2, Hash, CreditCard, IndianRupee, FileText, Wallet, Award } from 'lucide-react'
+import { generateOfferLetter, generateEntranceClearance, generateHallTicket, generateIDCard, generatePhdDocument } from '../../utils/generateStudentCards'
+import { PHD_DOCS, docSpec, LATER_PHD_DOCS, phdDocLabel, extrasIn, standardFormat, savedFormat, letterPrintOptions } from '../../utils/phdDocs'
+import { dateRangeText, inDateRange } from '../../utils/dateRange'
 import { resolveStudentDocUrls } from '../../utils/resolveStudentDocs'
 import { isPhdStudent, phdDocVisible, ID_CARD_DOC } from '../../utils/isPhdStudent'
-import { formatDate, formatDateLong } from '../../utils/formatDate'
+import { formatDate, formatDateLong, localDay } from '../../utils/formatDate'
+import DateRange from '../../components/ui/DateRange'
+import ResearchMasterPanel from '../../components/ResearchMasterPanel'
 import { useAuth } from '../../context/AuthContext'
 import ResearchPaymentConditions from '../../components/ResearchPaymentConditions'
 import ResearchFeeEntry from '../../components/ResearchFeeEntry'
 import HonoraryPhd from '../../components/HonoraryPhd'
 import { SearchableSelect } from '../../components/ui/SearchSelect'
-import { loadLetterSettings, saveLetterSettings, loadAssignedRefs, assignRef, unassignRef, deleteLetterSetting, setSitting } from '../../utils/letterSettings'
+import { loadLetterSettings, saveLetterSettings, loadAssignedRefs, assignRef, unassignRef, deleteLetterSetting, setSitting, setIssueDate, migratePrefix } from '../../utils/letterSettings'
 
 const SETTINGS_KEY = 'phd_doc_settings'
 // Guide's name, thesis title, viva date… typed when a later document is issued,
@@ -27,42 +31,13 @@ const ref2Key = name => `${name} — S.no`
 // Every query and update degrades gracefully when they are still missing.
 const OPTIONAL_COLS = 'stream, offer_letter_active, entrance_letter_active, research_forwarded_at'
 
-// The Ph.D documents, in the order they are issued, and what the Master Panel
-// asks for each. ref = the reference series (prefix + next number) under the
-// label the document uses; ref2 a second series; date the date of issue.
-// noNextRef hides the Next Reference preview for that document.
-const PHD_DOCS = [
-  { name: 'Hall Ticket', fields: [
-    { k: 'testDate', label: 'Entrance (Exam) Date' },
-    { k: 'testDate2', label: '2nd Sitting Date', optional: true },
-    { k: 'examTime', label: 'Exam Time', placeholder: '10.00 a.m. to 01.00 p.m.' },
-    { k: 'reportTime', label: 'Reporting Time', placeholder: '09.00 a.m.' },
-    { k: 'examCentre', label: 'Examination Centre', placeholder: 'Centre name and full address' },
-  ] },
-  { name: 'Entrance Certificate', fields: [{ k: 'ref' }, { k: 'date', label: 'Date of Issue' },
-    { k: 'testDate', label: 'Entrance Test' }, { k: 'testDate2', label: '2nd Sitting Test Date', optional: true }] },
-  { name: 'Offer Letter', fields: [{ k: 'ref' }, { k: 'date', label: 'Date of Issue' }] },
-  { name: 'Enrollment Certificate', refLabel: 'Provisional Registration No', noNextRef: true, fields: [{ k: 'ref' }, { k: 'date', label: 'Date of Issue' }] },
-  { name: 'Admission Confirmation and Research Proposal', fields: [{ k: 'ref' }, { k: 'date', label: 'Date of Issue' }] },
-  { name: 'Course Work Completion Marksheet', refLabel: 'S.no', fields: [{ k: 'ref' }, { k: 'date', label: 'Date of Issue' }] },
-  { name: 'Allocation of Guide / Supervisor', fields: [{ k: 'ref' }, { k: 'date', label: 'Date of Issue' }] },
-  { name: 'Thesis Submission Letter', fields: [{ k: 'date', label: 'Date of Issue' }] },
-  { name: 'Final Viva - Voce Intimation Letter', fields: [{ k: 'ref' }, { k: 'date', label: 'Date of Issue' }] },
-  { name: 'Notification', fields: [{ k: 'ref' }, { k: 'date', label: 'Date of Issue' }] },
-  { name: 'Provisional Certificate', refLabel: 'Registration No', ref2Label: 'S.no', fields: [{ k: 'ref' }, { k: 'ref2' }] },
-  { name: 'Title of Thesis', refLabel: 'Provisional Registration No', ref2Label: 'S.no', fields: [{ k: 'ref' }, { k: 'ref2' }] },
-  { name: 'Compliance Certificate', fields: [{ k: 'ref' }, { k: 'date', label: 'Date of Issue' }] },
-]
-// A letter added by name only gets the common pair.
-const docSpec = name => PHD_DOCS.find(d => d.name.toLowerCase() === String(name).toLowerCase())
-  || { name, fields: [{ k: 'ref' }, { k: 'date', label: 'Date of Issue' }] }
-
 export default function ResearchDepartment() {
   const { may, mayTab } = useAuth()
   const [rows, setRows] = useState([])
   const [loading, setLoading] = useState(true)
   const [tab, setTab] = useState(() => ['letters', 'exam', 'master', 'payment', 'fee', 'honorary'].find(k => mayTab('research_dept', k)) || 'letters')      // 'letters' | 'exam'
   const [q, setQ] = useState('')
+  const [range, setRange] = useState({ from: '', to: '' })   // forwarded to Research
   const [sessions, setSessions] = useState([])
   const [sessionFilter, setSessionFilter] = useState('all')
   // Candidates / Forward to Exam filters, and the centres they pick from.
@@ -101,34 +76,19 @@ export default function ResearchDepartment() {
   const [letters, setLetters] = useState(DEFAULT_LETTERS)
   // Open while asking which exam sitting a candidate's letter is for.
   const [sittingAsk, setSittingAsk] = useState(null)   // { letter, resolve }
-  // Master Panel: Entry (one document at a time) or Complete.
-  const [masterTab, setMasterTab] = useState('entry')
-  const [completeSession, setCompleteSession] = useState('all')
-  const [docSel, setDocSel] = useState('Hall Ticket')
-  // Types down the session list — sessions pile up year on year, so picking one
-  // out of a plain dropdown gets slow.
-  const [sessionSearch, setSessionSearch] = useState('')
+  // Master Panel: the session ('' = all) and document on screen.
+  const [masterSel, setMasterSel] = useState({ session: '', doc: 'Hall Ticket' })
   const [assigned, setAssigned] = useState({}) // { [letterName]: { [studentId]: num } }
   // Which exam sitting each issued letter was given, so a re-print reuses it.
   const [sittings, setSittings] = useState({}) // { [letterName]: { [studentId]: 1|2 } }
-  const [saved, setSaved] = useState(false)
+  // The date given to each candidate's registration certificate.
+  const [issueDates, setIssueDates] = useState({}) // { [letterName]: { [studentId]: 'yyyy-mm-dd' } }
+  // Open while generating a registration number, or changing its date.
+  const [regAsk, setRegAsk] = useState(null)
   // Whether the shared letter_settings/letter_refs tables exist, and whether the
   // series still has to be pushed there once (table present but empty).
   const [settingsInDb, setSettingsInDb] = useState(false)
   const [settingsNeedSeed, setSettingsNeedSeed] = useState(false)
-
-  // Older saves typed the leading serial digits into the prefix itself (e.g.
-  // prefix "SIU/DR/AL/25/01" with Next No. 0 to read as …/010). Now that the
-  // serial is zero-padded and appended, that doubles up (…/01 + 001 = …/01001).
-  // Fold those trailing digits back into the number — the next reference stays
-  // exactly what the panel was already showing, and it keeps counting correctly.
-  function migratePrefix(l) {
-    const prefix = String(l.prefix || '')
-    const m = prefix.match(/(\d+)$/)
-    if (!m) return l
-    const folded = Number(`${m[1]}${Number(l.nextNum) || 0}`)
-    return { ...l, prefix: prefix.slice(0, -m[1].length), nextNum: folded }
-  }
 
   useEffect(() => {
     try {
@@ -157,7 +117,7 @@ export default function ResearchDepartment() {
       const [dbLetters, dbAssigned] = await Promise.all([loadLetterSettings(), loadAssignedRefs()])
       if (dbLetters?.length) setLetters(dbLetters.map(migratePrefix))
       else if (dbLetters) setSettingsNeedSeed(true)   // table exists but is empty
-      if (dbAssigned) { setAssigned(dbAssigned.refs); setSittings(dbAssigned.sittings || {}) }
+      if (dbAssigned) { setAssigned(dbAssigned.refs); setSittings(dbAssigned.sittings || {}); setIssueDates(dbAssigned.dates || {}) }
       setSettingsInDb(dbLetters != null)
     })()
   }, [])
@@ -169,53 +129,27 @@ export default function ResearchDepartment() {
     || letters.find(l => l.name === name && !l.session)
 
   const sessionName = (id) => sessions.find(s => s.id === id)?.session_name || '—'
-  // Editing needs a concrete session; "All Sessions" has no series of its own.
-  const editingSession = sessionFilter !== 'all' ? sessionFilter : ''
   const letterNames = [...new Set([...LETTER_NAMES, ...letters.map(l => l.name)])].filter(Boolean)
   const blankLetter = (name, session = '') =>
     ({ name, session, prefix: '', nextNum: 1, prefix2: '', nextNum2: 1, date: today, testDate: '', examTime: '', reportTime: '', examCentre: '' })
-  // Only sessions matching the search box, plus whichever one is selected so it
-  // never vanishes from under the user mid-edit.
-  const shownSessions = sessions.filter(s =>
-    s.id === sessionFilter || s.session_name.toLowerCase().includes(sessionSearch.trim().toLowerCase()))
-
-  // The documents in the Master Panel's dropdown: the Ph.D set in its order,
-  // then any other letter that was added by name.
-  const docNames = [...new Set([...PHD_DOCS.map(d => d.name), ...letterNames])]
-  const docComplete = (name, entry) => {
-    if (!entry) return false
-    const has = v => String(v ?? '').trim() !== ''
-    return docSpec(name).fields.filter(f => !f.optional).every(f =>
-      f.k === 'ref' ? has(entry.prefix) : f.k === 'ref2' ? has(entry.prefix2) : has(entry[f.k]))
-  }
-  // Every entry, any session, that has everything its document needs.
-  const completeRows = letters.filter(l => docComplete(l.name, l))
-  const completeSessions = [...new Set(completeRows.map(l => l.session || ''))]
-  const shownCompleteRows = completeSession === 'all' ? completeRows : completeRows.filter(l => (l.session || '') === completeSession)
-    .sort((x, y) => (sessionName(x.session) || '').localeCompare(sessionName(y.session) || '') || docNames.indexOf(x.name) - docNames.indexOf(y.name))
-
   // Keep the browser copy as a fallback, but the DB is the shared source of truth.
-  function persist(nextLetters, nextAssigned) {
+  // Only the entry that changed is written there, so a page left open since the
+  // morning cannot put its old copy of the other documents back.
+  function persist(nextLetters, nextAssigned, changed) {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify({ letters: nextLetters, assigned: nextAssigned }))
-    if (settingsInDb) saveLetterSettings(nextLetters)
+    if (settingsInDb && changed) saveLetterSettings([changed])
   }
-  // Write to this session's entry for one letter, creating it the first time it
-  // is edited. Editing a card that was showing the "Any session" fallback copies
-  // those values across, so the session starts from what was already on screen.
-  function updateLetter(name, patch) {
-    setLetters(ls => {
-      const i = ls.findIndex(l => l.name === name && (l.session || '') === (editingSession || ''))
-      if (i >= 0) return ls.map((l, k) => k === i ? { ...l, ...patch } : l)
-      const base = ls.find(l => l.name === name && !l.session) || blankLetter(name)
-      return [...ls, { ...base, session: editingSession, name, ...patch }]
-    })
-  }
-  async function saveCfg() {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ letters, assigned }))
-    const { error } = await saveLetterSettings(letters)
-    if (error) { alert('Could not save letter settings.\n\n' + error.message); return }
+  // Save one document's entry from the Master Panel. true when it is stored.
+  async function saveLetter(entry) {
+    const same = l => l.name === entry.name && (l.session || '') === (entry.session || '')
+    const next = letters.some(same) ? letters.map(l => same(l) ? entry : l) : [...letters, entry]
+    // A shared table that is still empty takes this browser's series with it.
+    const { error } = await saveLetterSettings(settingsNeedSeed ? next : [entry])
+    if (error) { alert('Could not save letter settings.\n\n' + error.message); return false }
+    setLetters(next)
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ letters: next, assigned }))
     setSettingsInDb(true); setSettingsNeedSeed(false)
-    setSaved(true); setTimeout(() => setSaved(false), 1500)
+    return true
   }
 
   // Remove one letter entry. Needed to clear out duplicates and the session-less
@@ -228,26 +162,24 @@ export default function ResearchDepartment() {
     // makes them readable. Say so rather than silently breaking issued letters.
     const issued = Object.keys(assigned[l.name] || {}).length
     const warn = issued
-      ? `\n\n${issued} candidate(s) already have a ${l.name} reference number. Their letters will fall back to the application number until you set this letter up again.`
+      ? `\n\n${issued} candidate(s) already have a ${phdDocLabel(l.name)} reference number. Their copies lose its prefix until you set this letter up again.`
       : ''
-    if (!confirm(`Remove “${l.name}” ${where}?${warn}`)) return
+    if (!confirm(`Delete the ${phdDocLabel(l.name)} settings ${where}?${warn}`)) return false
 
+    // The upsert of a save can't remove a row, so delete it explicitly.
+    if (settingsInDb) {
+      const { error } = await deleteLetterSetting(l.session || '', l.name)
+      if (error) { alert('Could not delete:\n\n' + error.message); return false }
+    }
     const next = letters.filter(x => !(x.name === l.name && (x.session || '') === (l.session || '')))
     setLetters(next)
     localStorage.setItem(SETTINGS_KEY, JSON.stringify({ letters: next, assigned }))
-    // The upsert in persist() can't remove a row, so delete it explicitly.
-    if (settingsInDb) {
-      const { error } = await deleteLetterSetting(l.session || '', l.name)
-      if (error) alert('Removed here, but the shared copy could not be deleted:\n\n' + error.message)
-    }
+    return true
   }
 
   // Letter serials print zero-padded to 3 digits — 010, 011 … 099, 100 — so the
   // running number keeps a fixed width instead of growing (…/9 then …/10).
   const refSerial = (n) => String(Math.max(Number(n) || 0, 0)).padStart(3, '0')
-  // The serial is appended to the prefix, so a prefix that itself ends in digits
-  // (a leftover from typing the number into it) doubles up: SIU/…/01 + 001.
-  const endsInDigit = (prefix) => /\d$/.test(String(prefix || '').trim())
 
   // Assign / reuse a student's reference for a specific letter type. The series
   // comes from the STUDENT's own session, not whichever session is on screen.
@@ -274,7 +206,7 @@ export default function ResearchDepartment() {
     const needsSeries = second || (letterName !== 'Hall Ticket' && docSpec(letterName).fields.some(f => f.k === 'ref'))
     const noSeries = !letter || !String(letter[pf] || '').trim()
     if (noSeries && needsSeries) {
-      alert(`No ${second ? `${letterName} ${docSpec(letterName).ref2Label || 'S.no'}` : letterName} reference series is set up for ${student.academic_sessions?.session_name || 'this student’s session'} yet.\n\nSet its prefix in the Master Panel and press Save, then Generate again. This copy prints with the application number instead.`)
+      alert(`No ${second ? `${phdDocLabel(letterName)} ${docSpec(letterName).ref2Label || 'S.no'}` : phdDocLabel(letterName)} reference series is set up for ${student.academic_sessions?.session_name || 'this student’s session'} yet.\n\nSet its prefix in the Master Panel and press Save, then Generate again. This copy prints with the application number instead.`)
       return null
     }
     // Never hand out a serial another candidate already holds — the panel's
@@ -286,27 +218,21 @@ export default function ResearchDepartment() {
     num = Number(letter?.[nf]) || 1
     while (taken.has(num)) num++
     const nextAssigned = { ...assigned, [key]: { ...map, [student.id]: num } }
-    const nextLetters = letter ? letters.map(l => l === letter ? { ...l, [nf]: num + 1 } : l) : letters
-    setAssigned(nextAssigned); setLetters(nextLetters); persist(nextLetters, nextAssigned)
+    const changed = letter ? { ...letter, [nf]: num + 1 } : null
+    const nextLetters = letters.map(l => l === letter ? changed : l)
+    setAssigned(nextAssigned); setLetters(nextLetters); persist(nextLetters, nextAssigned, changed)
     // Record the claim so every admin — and the student's own copy — reuses it.
     if (settingsInDb) assignRef(key, student.id, num)
     return `${letter?.[pf] || ''}${refSerial(num)}`
   }
   function docOptsFor(student, letterName, sitting = 1) {
     const letter = entryFor(student.session_id, letterName) || blankLetter(letterName)
-    // The Ph.D entrance exam runs twice for one session; `sitting` says which
-    // date this candidate was given.
-    const testDate = sitting === 2 ? letter.testDate2 : letter.testDate
+    const own = issueDates[letterName]?.[student.id]
     return {
+      ...letterPrintOptions(letter, sitting),
+      ...(own ? { date: formatDate(own) } : {}),
       refNo: refFor(student, letterName),
-      date: letter.date ? formatDate(letter.date) : undefined,
-      // Only the Entrance Certificate prints this; blank leaves a rule to fill in.
-      // Reads inside a sentence on the certificate, so spell the month: 15-June-2026.
-      testDate: testDate ? formatDateLong(testDate) : undefined,
-      // Hall Ticket only — exam time, reporting time and the exam centre.
-      examTime: letter.examTime || undefined,
-      reportTime: letter.reportTime || undefined,
-      examCentre: letter.examCentre || undefined,
+      format: savedFormat(letters, student.session_id, letterName),
     }
   }
   // The reference this candidate already holds for a letter, or null if the
@@ -333,7 +259,7 @@ export default function ResearchDepartment() {
     }
     const letter = entryFor(student.session_id, letterName)
     const cur = `${letter?.prefix || ''}${refSerial(assigned[letterName]?.[student.id])}`
-    if (!confirm(`Withdraw ${student.student_name}'s ${letterName} (${cur})?\n\nIt disappears from the student portal, and pressing Generate again issues the NEXT number of the current series — not this one.`)) return
+    if (!confirm(`Withdraw ${student.student_name}'s ${phdDocLabel(letterName)} (${cur})?\n\nIt disappears from the student portal, and pressing Generate again issues the NEXT number of the current series — not this one.`)) return
     // Always write, never trust the on-screen copy. `rows` is loaded once and
     // never refetched, so a letter another admin published after this page
     // opened still reads as inactive here — gating on that would skip the
@@ -417,7 +343,8 @@ export default function ResearchDepartment() {
     let saved = {}
     try { saved = JSON.parse(localStorage.getItem(EXTRAS_KEY) || '{}') } catch { /* ignore */ }
     const extra = { ...(saved[student.id] || {}) }
-    for (const [k, label] of PHD_DOC_EXTRAS[name] || []) {
+    const format = savedFormat(letters, student.session_id, name) || standardFormat(name)
+    for (const { k, ask: label } of extrasIn(format)) {
       const ans = prompt(`${phdDocLabel(name)} — ${student.student_name}\n\n${label} (leave blank to fill in by hand):`, extra[k] || '')
       if (ans === null) return                 // cancelled
       extra[k] = ans.trim()
@@ -587,6 +514,34 @@ export default function ResearchDepartment() {
     closeCollect(true)
   }
 
+  // From when a candidate's registration certificate may be issued: the Offer
+  // Letter's date for their session plus the days set in the Master Panel.
+  function registrationFrom(student) {
+    const raw = entryFor(student.session_id, ENROLL_DOC)?.afterDays
+    const days = String(raw ?? '').trim() === '' ? null : Number(raw)
+    const offer = entryFor(student.session_id, 'Offer Letter')?.date || ''
+    if (days == null) return { days, offer, from: '' }
+    if (!offer) return { days, offer, from: null }          // cannot be counted
+    const d = new Date(`${offer}T00:00:00`)
+    d.setDate(d.getDate() + days)
+    return { days, offer, from: localDay(d) }
+  }
+  // Ask for the certificate's date. Resolves the date, or null when cancelled.
+  const askRegistration = (student, current = '') => new Promise(resolve =>
+    setRegAsk({ student, ...registrationFrom(student), date: current || localDay(new Date()), edit: !!current, resolve }))
+  const closeRegAsk = date => { regAsk?.resolve(date); setRegAsk(null) }
+  const regDateOf = s => issueDates[ENROLL_DOC]?.[s.id] || entryFor(s.session_id, ENROLL_DOC)?.date || ''
+  async function saveIssueDate(student, enrollNo, date) {
+    const num = assigned[ENROLL_DOC]?.[student.id] ?? Number(String(enrollNo).slice((entryFor(student.session_id, ENROLL_DOC)?.prefix || '').length))
+    const { error } = await setIssueDate(ENROLL_DOC, student.id, num, date)
+    if (error) return alert('The registration number is saved, but its date could not be:\n\n' + error.message)
+    setIssueDates(d => ({ ...d, [ENROLL_DOC]: { ...(d[ENROLL_DOC] || {}), [student.id]: date } }))
+  }
+  async function changeRegDate(student) {
+    const date = await askRegistration(student, regDateOf(student) || localDay(new Date()))
+    if (date) await saveIssueDate(student, student.enrollment_no, date)
+  }
+
   // Generate the enrollment number from the Candidates row (once the Hall
   // Ticket, Offer Letter and Entrance Certificate are all issued), and open
   // the candidate's ID card right away — enrollment is what the card needs.
@@ -596,7 +551,8 @@ export default function ResearchDepartment() {
     if (!lettersDone(student)) return
     // The number IS the Registration Certificate's, so its condition applies.
     if (!(await ensurePaid(student, ENROLL_DOC))) return
-    if (!confirm(`Generate the Registration Number for ${student.student_name}?\n\nThe ID card will be generated along with it.`)) return
+    const date = await askRegistration(student)
+    if (!date) return
     const enrollNo = generateEnrollmentNumber(student)
     if (!enrollNo) return
     setBusy(`${student.id}-enroll`)
@@ -608,6 +564,7 @@ export default function ResearchDepartment() {
       return
     }
     setRows(rs => rs.map(r => r.id === student.id ? { ...r, enrollment_no: enrollNo } : r))
+    await saveIssueDate(student, enrollNo, date)
     // Auto-generate the ID card with the fresh number (signed photo/signature URLs).
     generateIDCard(await resolveStudentDocUrls({ ...student, enrollment_no: enrollNo }))
     setBusy(null)
@@ -618,11 +575,15 @@ export default function ResearchDepartment() {
   // it is minted here as a fallback.
   async function forwardToExam(student) {
     if (student.exam_forwarded_at) return
-    if (!examReady(student)) return alert(`Issue every document up to the Admission Confirmation and Research Proposal for ${student.student_name} first.`)
+    if (!examReady(student)) return alert(`Issue these for ${student.student_name} first:\n\n${EXAM_READY_DOCS.filter(n => !hasLetter(student, n)).map(phdDocLabel).join('\n')}`)
     if (!student.enrollment_no && !(await ensurePaid(student, ENROLL_DOC))) return
-    if (!confirm(`Forward ${student.student_name} to the Exam Section?\n\nA Registration Number will be generated now.`)) return
+    if (!confirm(`Forward ${student.student_name} to the Exam Section?`)) return
+    // Without a number yet, one is generated now — with its date, as in Candidates.
+    const regDate = student.enrollment_no ? null : await askRegistration(student)
+    if (!student.enrollment_no && !regDate) return
     const enrollNo = student.enrollment_no || generateEnrollmentNumber(student)
     if (!enrollNo) return
+    if (regDate) await saveIssueDate(student, enrollNo, regDate)
     setBusy(`${student.id}-exam`)
     const now = new Date().toISOString()
     const { error } = await supabase.from('students')
@@ -644,7 +605,10 @@ export default function ResearchDepartment() {
     .filter(c => usedCenterIds.has(c.id) && (superFilter === 'all' || superOf(c.id) === superFilter))
     .map(c => ({ id: c.id, label: centerLabel(c) }))
   const sessionOptions = sessions.filter(x => rows.some(r => r.session_id === x.id)).map(x => ({ id: x.id, label: x.session_name }))
+  // The day the Document Dept. handed the candidate over.
+  const forwardedAt = s => s.research_forwarded_at || s.doc_verified_at
   const filterMeta = [
+    ...dateRangeText('Forwarded to Research', range),
     superFilter !== 'all' && `Super Center: ${centerById[superFilter]?.center_name || ''}`,
     centerFilter !== 'all' && `Center: ${centerById[centerFilter]?.center_name || ''}`,
     sessionFilter !== 'all' && `Session: ${sessions.find(x => x.id === sessionFilter)?.session_name || ''}`,
@@ -654,9 +618,10 @@ export default function ResearchDepartment() {
     if (sessionFilter !== 'all' && s.session_id !== sessionFilter) return false
     if (centerFilter !== 'all' && s.center_id !== centerFilter) return false
     if (superFilter !== 'all' && superOf(s.center_id) !== superFilter) return false
+    if (!inDateRange(forwardedAt(s), range)) return false
     if (!q.trim()) return true
-    const hay = `${s.student_name} ${s.admission_number} ${s.enrollment_no} ${s.programs?.program_name} ${s.stream} ${s.specialization} ${s.centers?.center_name}`.toLowerCase()
-    return hay.includes(q.toLowerCase())
+    const hay = `${s.student_name} ${s.mobile_no} ${s.admission_number} ${s.enrollment_no} ${s.programs?.program_name} ${s.stream} ${s.specialization} ${s.centers?.center_name}`.toLowerCase()
+    return hay.includes(q.trim().toLowerCase())
   })
 
   const TabBtn = ({ id, icon: Icon, label, count }) => (
@@ -667,10 +632,9 @@ export default function ResearchDepartment() {
     </button>
   )
 
-  // Forward to Exam lists a candidate only once every document up to the
-  // Admission Confirmation and Research Proposal has been issued. One already
-  // forwarded stays on the list.
-  const EXAM_READY_DOCS = PHD_DOCS.slice(0, PHD_DOCS.findIndex(d => d.name === 'Admission Confirmation and Research Proposal') + 1).map(d => d.name)
+  // Forward to Exam lists a candidate only once these have been issued. One
+  // already forwarded stays on the list.
+  const EXAM_READY_DOCS = ['Hall Ticket', 'Entrance Certificate', 'Offer Letter', ENROLL_DOC, 'Admission Confirmation and Research Proposal']
   const examReady = s => EXAM_READY_DOCS.every(n => hasLetter(s, n))
   const examRows = filtered.filter(s => s.exam_forwarded_at || examReady(s))
 
@@ -700,11 +664,6 @@ export default function ResearchDepartment() {
         </div>
         {tab !== 'master' && tab !== 'payment' && tab !== 'fee' && tab !== 'honorary' && (
           <div className="flex items-center gap-2 flex-wrap">
-            <div className="relative">
-              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-              <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search name / application no / stream..."
-                className="pl-9 pr-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#933d18]/30 w-72" />
-            </div>
             {/* Both tabs list the same candidates; the columns differ. */}
             <ExportButtons
               title={tab === 'exam' ? 'Forward to Exam' : 'Ph.D Candidates'}
@@ -728,6 +687,7 @@ export default function ResearchDepartment() {
                 { header: 'Programme', value: s => s.programs?.program_name || '' },
                 { header: 'Specialization', value: s => s.specialization || '' },
                 { header: 'Session', value: s => s.academic_sessions?.session_name || s.academic_year || '' },
+                { header: 'Forwarded On', value: s => (forwardedAt(s) ? formatDate(forwardedAt(s)) : '') },
                 // The reference numbers the office copies carry.
                 ...letterNames.map(name => ({
                   header: `${phdDocLabel(name)} Ref`,
@@ -749,14 +709,23 @@ export default function ResearchDepartment() {
       {/* Narrow the Candidates / Forward to Exam lists. */}
       {(tab === 'letters' || tab === 'exam') && (
         <div className="flex items-end gap-3 flex-wrap bg-white border border-gray-200 rounded-2xl px-4 py-3">
+          <div className="flex-1 min-w-64">
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-1">Search</label>
+            <div className="relative">
+              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+              <input value={q} onChange={e => setQ(e.target.value)} placeholder="Name / mobile / application no / registration no / stream"
+                className="pl-9 pr-3 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#933d18]/30 w-full" />
+            </div>
+          </div>
           <SearchableSelect label="Super Center" allLabel="All Super Centers" value={superFilter} options={superOptions}
             onChange={v => { setSuperFilter(v); setCenterFilter('all') }} minWidth={210} />
           <SearchableSelect label="Center" allLabel="All Centers" value={centerFilter} options={centerOptions}
             onChange={setCenterFilter} minWidth={230} />
           <SearchableSelect label="Session" allLabel="All Sessions" value={sessionFilter} options={sessionOptions}
             onChange={setSessionFilter} minWidth={170} />
-          {filterMeta.length > 0 && (
-            <button onClick={() => { setSuperFilter('all'); setCenterFilter('all'); setSessionFilter('all') }}
+          <DateRange label="Forwarded From" value={range} onChange={setRange} />
+          {(filterMeta.length > 0 || q) && (
+            <button onClick={() => { setQ(''); setRange({ from: '', to: '' }); setSuperFilter('all'); setCenterFilter('all'); setSessionFilter('all') }}
               className="text-xs font-bold text-[#933d18] hover:underline pb-3">Clear filters</button>
           )}
         </div>
@@ -776,213 +745,8 @@ export default function ResearchDepartment() {
             minFee={Math.max(0, ...PAY_DOCS.map(d => Number(payRules[d])).filter(Number.isFinite))} />)}
 
       {tab === 'master' && (
-      <div className="bg-white border border-gray-200 rounded-2xl p-5 space-y-4">
-        <div className="flex items-center justify-between gap-3 flex-wrap">
-          <div className="flex items-center gap-2">
-            <Settings2 size={16} className="text-[#933d18]" />
-            <p className="text-sm font-bold text-gray-900">Master Panel — Ph.D Documents</p>
-          </div>
-          <div className="flex gap-1 bg-gray-100 p-1 rounded-xl">
-            {[['entry', 'Entry'], ['done', `Complete (${completeRows.length})`]].map(([k, label]) => (
-              <button key={k} type="button" onClick={() => setMasterTab(k)}
-                className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all ${masterTab === k ? 'bg-white text-[#933d18] shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {masterTab === 'entry' ? (
-          <div className="space-y-4">
-            {/* Session and document, then only that document's fields. */}
-            <div className="flex items-end gap-3 flex-wrap">
-              <div>
-                <label className="block text-[11px] font-semibold text-gray-500 mb-1">Search Session</label>
-                <div className="relative">
-                  <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-                  <input value={sessionSearch} onChange={e => setSessionSearch(e.target.value)} placeholder="Type a session…"
-                    className="pl-8 pr-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#933d18]/30 w-40" />
-                </div>
-              </div>
-              <div>
-                <label className="block text-[11px] font-semibold text-gray-500 mb-1">Session</label>
-                <select value={sessionFilter} onChange={e => setSessionFilter(e.target.value)}
-                  className="px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#933d18]/30 bg-white w-52">
-                  <option value="all">All Sessions (fallback)</option>
-                  {shownSessions.map(x => <option key={x.id} value={x.id}>{x.session_name}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="block text-[11px] font-semibold text-gray-500 mb-1">Name of Document</label>
-                <select value={docSel} onChange={e => setDocSel(e.target.value)}
-                  className="px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#933d18]/30 bg-white w-80">
-                  {docNames.map(n => <option key={n} value={n}>{phdDocLabel(n)}{docComplete(n, entryFor(editingSession, n)) ? ' ✓' : ''}</option>)}
-                </select>
-              </div>
-              {may('research_dept.manage') && (
-                <Button variant="primary" size="md" onClick={saveCfg}>
-                  <Save size={14} /> {saved ? 'Saved ✓' : 'Save'}
-                </Button>
-              )}
-            </div>
-            <p className="text-[11px] text-gray-500 -mt-2">
-              {editingSession
-                ? <>Setting up <strong className="text-gray-700">{sessionName(editingSession)}</strong> — <strong className="text-gray-700">{phdDocLabel(docSel)}</strong>.</>
-                : <>No session picked — this is the fallback for any session without its own entry.</>}
-            </p>
-
-            {(() => {
-              const entry = entryFor(editingSession, docSel) || blankLetter(docSel, editingSession)
-              const set = patch => updateLetter(docSel, patch)
-              const inp = 'w-full px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#933d18]/30 bg-white'
-              const req = <span className="text-red-500">*</span>
-              const opt = <span className="font-normal text-gray-400"> — optional</span>
-              const series = (label, pk, nk, optional) => {
-                const bad = endsInDigit(entry[pk])
-                return [
-                    <div key={pk}>
-                      <label className="block text-[11px] font-semibold text-gray-600 mb-1">{label} (prefix) {optional ? opt : req}</label>
-                      <input value={entry[pk] || ''} onChange={e => set({ [pk]: e.target.value })} placeholder="SIU/DR/AL/26/"
-                        className={`${inp} ${bad || !String(entry[pk] || '').trim() ? 'border-amber-400 bg-amber-50' : ''}`} />
-                      {!String(entry[pk] || '').trim() && <p className="text-[10px] text-amber-700 mt-1">No prefix — prints a bare serial</p>}
-                      {bad && may('research_dept.manage') && pk === 'prefix' && (
-                        <button type="button" onClick={() => { const f = migratePrefix(entry); set({ prefix: f.prefix, nextNum: f.nextNum }) }}
-                          className="text-[10px] font-semibold text-[#933d18] underline">
-                          Fix → {String(entry.prefix || '').replace(/\d+$/, '')}{refSerial(migratePrefix(entry).nextNum)}
-                        </button>
-                      )}
-                    </div>,
-                    <div key={`${nk}-n`}>
-                      <label className="block text-[11px] font-semibold text-gray-600 mb-1">Next No.</label>
-                      <input type="number" min="0" value={entry[nk] ?? 1} onChange={e => set({ [nk]: e.target.value })} className={inp} />
-                    </div>,
-                    !docSpec(docSel).noNextRef && <div key={`${nk}-r`}>
-                      <label className="block text-[11px] font-semibold text-gray-600 mb-1">Next Reference</label>
-                      <p className="px-3 py-2 rounded-xl bg-white border border-dashed border-gray-200 font-mono text-sm font-bold text-[#933d18] truncate">
-                        {entry[pk] || ''}{refSerial(entry[nk] ?? 1)}
-                      </p>
-                    </div>,
-                ]
-              }
-              const spec = docSpec(docSel)
-              return (
-                <div className="border border-gray-200 rounded-xl p-4 bg-gray-50/40">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-3">Required for {phdDocLabel(docSel)}</p>
-                  <div className="grid sm:grid-cols-3 lg:grid-cols-6 gap-3">
-                    {spec.fields.flatMap(f => {
-                      if (f.k === 'ref') return series(spec.refLabel || 'Ref No', 'prefix', 'nextNum', f.optional)
-                      if (f.k === 'ref2') return series(spec.ref2Label || 'S.no', 'prefix2', 'nextNum2', f.optional)
-                      const isDate = ['date', 'testDate', 'testDate2'].includes(f.k)
-                      return (
-                        <div key={f.k} className={f.k === 'examCentre' ? 'sm:col-span-2' : ''}>
-                          <label className="block text-[11px] font-semibold text-gray-600 mb-1">{f.label} {f.optional ? opt : req}</label>
-                          <input type={isDate ? 'date' : 'text'} value={entry[f.k] || ''} onChange={e => set({ [f.k]: e.target.value })}
-                            placeholder={f.placeholder || ''} className={inp} />
-                        </div>
-                      )
-                    })}
-                  </div>
-                  {entry.testDate2 && /hall|entrance/i.test(docSel) && (
-                    <p className="text-[11px] text-gray-500 mt-3">Two sittings set — issuing this letter will ask which sitting the candidate gets.</p>
-                  )}
-                </div>
-              )
-            })()}
-
-            {/* Finished documents of this session, below the form. */}
-            <div>
-              <p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-2">
-                Completed for {editingSession ? sessionName(editingSession) : 'the fallback'} — {docNames.filter(n => docComplete(n, entryFor(editingSession, n))).length} of {docNames.length}
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {docNames.map(n => {
-                  const done = docComplete(n, entryFor(editingSession, n))
-                  return (
-                    <button key={n} type="button" onClick={() => setDocSel(n)}
-                      className={`text-xs font-semibold px-3 py-1.5 rounded-lg border transition-colors ${
-                        n === docSel ? 'border-[#933d18] text-[#933d18] bg-[#933d18]/5'
-                          : done ? 'border-emerald-200 text-emerald-700 bg-emerald-50' : 'border-gray-200 text-gray-500 bg-white hover:border-gray-300'}`}>
-                      {done ? '✓ ' : ''}{phdDocLabel(n)}
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div className="space-y-3">
-          <div className="flex items-end gap-3 flex-wrap">
-            <div>
-              <label className="block text-[11px] font-semibold text-gray-500 mb-1">Session</label>
-              <select value={completeSession} onChange={e => setCompleteSession(e.target.value)}
-                className="px-3 py-2 border border-gray-200 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#933d18]/30 min-w-40">
-                <option value="all">All sessions</option>
-                {completeSessions.map(s => <option key={s || 'any'} value={s}>{s ? sessionName(s) : 'Any session'}</option>)}
-              </select>
-            </div>
-            <p className="text-xs text-gray-400 pb-2">{shownCompleteRows.length} of {completeRows.length}</p>
-          </div>
-          <div className="border border-gray-100 rounded-xl overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="bg-gray-50 text-[11px] uppercase tracking-wider text-gray-500 text-left">
-                  <th className="font-semibold px-3 py-2">Session</th>
-                  <th className="font-semibold px-3 py-2">Document</th>
-                  <th className="font-semibold px-3 py-2">Next Number</th>
-                  <th className="font-semibold px-3 py-2">Date of Issue</th>
-                  <th className="font-semibold px-3 py-2">Details</th>
-                  <th className="px-3 py-2"></th>
-                </tr>
-              </thead>
-              <tbody>
-                {shownCompleteRows.length === 0 && (
-                  <tr><td colSpan={6} className="px-3 py-8 text-center text-gray-400 text-sm">{completeRows.length === 0 ? 'Nothing complete yet — set documents up in the Entry tab.' : 'Nothing complete for this session.'}</td></tr>
-                )}
-                {shownCompleteRows.map((l, i) => {
-                  const spec = docSpec(l.name)
-                  const has = k => spec.fields.some(f => f.k === k)
-                  return (
-                    <tr key={`${l.session || 'any'}-${l.name}-${i}`} className="border-t border-gray-100">
-                      <td className="px-3 py-2 text-gray-700 whitespace-nowrap">{l.session ? sessionName(l.session) : <span className="text-gray-400 italic">Any session</span>}</td>
-                      <td className="px-3 py-2 font-semibold text-gray-800">{l.name}</td>
-                      <td className="px-3 py-2 font-mono text-xs text-[#933d18] whitespace-nowrap">
-                        {has('ref') && <p>{spec.refLabel || 'Ref No'}: {l.prefix}{refSerial(l.nextNum)}</p>}
-                        {has('ref2') && <p>{spec.ref2Label || 'S.no'}: {l.prefix2}{refSerial(l.nextNum2 ?? 1)}</p>}
-                        {!has('ref') && !has('ref2') && <span className="text-gray-300">—</span>}
-                      </td>
-                      <td className="px-3 py-2 text-gray-600 whitespace-nowrap">{has('date') && l.date ? formatDate(l.date) : '—'}</td>
-                      <td className="px-3 py-2 text-xs text-gray-500">
-                        {[l.testDate && `Exam/Test: ${formatDate(l.testDate)}`, l.testDate2 && `2nd: ${formatDate(l.testDate2)}`, l.examTime, l.reportTime && `Reporting ${l.reportTime}`, l.examCentre].filter(Boolean).join(' · ') || '—'}
-                      </td>
-                      <td className="px-3 py-2 text-right whitespace-nowrap">
-                        <button type="button" onClick={() => { setSessionFilter(l.session || 'all'); setDocSel(l.name); setMasterTab('entry') }}
-                          className="text-xs font-semibold text-[#933d18] hover:underline">Edit</button>
-                        {may('research_dept.manage') && (
-                          <button type="button" onClick={() => removeLetter(l)} title={`Remove this ${l.name} entry`}
-                            className="ml-3 align-middle text-gray-300 hover:text-red-500 transition-colors"><Trash2 size={13} /></button>
-                        )}
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-          </div>
-        )}
-
-        {!settingsInDb && (
-          <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-            These settings are saved in this browser only. Run <span className="font-mono">add_letter_settings.sql</span> in
-            Supabase → SQL Editor to share them across all admins.
-          </p>
-        )}
-        {settingsInDb && settingsNeedSeed && (
-          <p className="text-[11px] text-blue-700 bg-blue-50 border border-blue-200 rounded-lg px-3 py-2">
-            Press <strong>Save</strong> once to publish these settings to the shared copy.
-          </p>
-        )}
-      </div>
+        <ResearchMasterPanel letters={letters} sessions={sessions} canEdit={may('research_dept.manage')}
+          sel={masterSel} onSel={setMasterSel} onSave={saveLetter} onRemove={removeLetter} browserOnly={!settingsInDb} />
       )}
 
       {tab === 'letters' && (
@@ -1014,6 +778,7 @@ export default function ResearchDepartment() {
                 <Td>
                   <div className="font-semibold text-gray-900">{s.student_name}</div>
                   <div className="text-xs text-gray-400 font-mono">{s.mobile_no || '—'}</div>
+                  {forwardedAt(s) && <div className="text-[11px] text-gray-400 whitespace-nowrap" title="Forwarded to Research by the Document Dept">Forwarded: {formatDate(forwardedAt(s))}</div>}
                   <div className="text-[11px] text-gray-500 mt-1 whitespace-nowrap">
                     Paid: <span className="font-bold text-emerald-700">₹{paidOf(s).toLocaleString('en-IN')}</span>
                     {may('research_dept.manage') && (
@@ -1071,6 +836,13 @@ export default function ResearchDepartment() {
                       <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 py-1 rounded w-fit font-mono">
                         <BadgeCheck size={12} /> {s.enrollment_no}
                       </span>
+                      <span className="inline-flex items-center gap-1 text-[11px] text-gray-500 whitespace-nowrap">
+                        Date: {regDateOf(s) ? formatDate(regDateOf(s)) : '—'}
+                        {may('research_dept.manage') && (
+                          <button type="button" onClick={() => changeRegDate(s)} title="Change the certificate's date" aria-label="Change the certificate's date"
+                            className="p-1 rounded text-gray-400 hover:text-[#933d18] hover:bg-gray-100"><Pencil size={11} /></button>
+                        )}
+                      </span>
                       <Button size="sm" variant="secondary" className="w-fit"
                         title="Open the ID card"
                         onClick={async () => generateIDCard(await resolveStudentDocUrls(s))}>
@@ -1119,7 +891,7 @@ export default function ResearchDepartment() {
             {loading ? (
               <Tr><Td colSpan={8} className="text-center text-gray-400 py-8">Loading...</Td></Tr>
             ) : examRows.length === 0 ? (
-              <Tr><Td colSpan={8} className="text-center text-gray-400 py-8">No Ph.D candidates to forward yet — a candidate appears here once every document up to the Admission Confirmation and Research Proposal is issued.</Td></Tr>
+              <Tr><Td colSpan={8} className="text-center text-gray-400 py-8">No Ph.D candidates to forward yet — a candidate appears here once the Hall Ticket, Entrance Certificate, Offer Letter, registration certificate and Admission Confirmation are issued.</Td></Tr>
             ) : examRows.map((s, i) => {
               // The fee gate still belongs to the Account Dept: only an approved
               // candidate may move on to the Exam Section.
@@ -1194,6 +966,47 @@ export default function ResearchDepartment() {
                 <Button size="md" variant="primary" disabled={c.saving} onClick={confirmCollect}>
                   {c.saving ? 'Deducting…' : (c.doc && short > 0 ? 'Deduct & Continue' : 'Deduct')}
                 </Button>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
+
+      {/* The registration certificate's date, asked as the number is generated. */}
+      {regAsk && (() => {
+        const today = localDay(new Date())
+        // null = the days cannot be counted without an Offer Letter date.
+        const waiting = regAsk.from === null || (regAsk.from && regAsk.from > today)
+        const early = regAsk.from && regAsk.date && regAsk.date < regAsk.from
+        const bad = waiting || !regAsk.date || early || regAsk.date > today
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4" onClick={() => closeRegAsk(null)}>
+            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-5" onClick={e => e.stopPropagation()}>
+              <h3 className="font-bold text-gray-900">{regAsk.edit ? 'Change the certificate’s date' : 'Generate Registration / ID Card'}</h3>
+              <p className="text-xs text-gray-500 mt-1">{regAsk.student.student_name} · {phdDocLabel('Enrollment Certificate')}</p>
+              {regAsk.days != null && (
+                <div className="mt-3 space-y-1.5 text-sm bg-gray-50 border border-gray-100 rounded-xl p-3">
+                  <div className="flex justify-between"><span className="text-gray-500">Offer Letter date</span><span className="font-semibold">{regAsk.offer ? formatDate(regAsk.offer) : 'Not set'}</span></div>
+                  <div className="flex justify-between"><span className="text-gray-500">Wait after it</span><span className="font-semibold">{regAsk.days} days</span></div>
+                  <div className="flex justify-between border-t border-gray-200 pt-1.5"><span className="text-gray-500">Can be issued from</span><span className="font-bold">{regAsk.from ? formatDate(regAsk.from) : '—'}</span></div>
+                </div>
+              )}
+              <label className="block text-xs font-bold text-gray-500 mt-3 mb-1">Date of Issue
+                <input type="date" value={regAsk.date} min={regAsk.from || undefined} max={today} disabled={waiting}
+                  onChange={e => setRegAsk(x => x && { ...x, date: e.target.value })}
+                  className="mt-1 w-full px-3 py-2 border border-gray-200 rounded-lg text-sm font-normal text-gray-900 focus:outline-none focus:border-[#933d18] disabled:bg-gray-50" />
+              </label>
+              <p className={`text-xs mt-1 ${bad ? 'font-semibold text-red-600' : 'text-gray-400'}`}>
+                {regAsk.from === null ? 'Set the Offer Letter’s Date of Issue for this session in the Master Panel first.'
+                  : waiting ? `The ${regAsk.days} days are not over yet. It can be generated from ${formatDate(regAsk.from)}.`
+                    : !regAsk.date ? 'Choose the date.'
+                      : early ? `The date cannot be before ${formatDate(regAsk.from)}.`
+                        : regAsk.date > today ? 'The date cannot be in the future.'
+                          : regAsk.edit ? 'This date prints on the certificate.' : 'This date prints on the certificate. The ID card opens along with it.'}
+              </p>
+              <div className="flex justify-end gap-2 mt-4">
+                <Button size="md" variant="secondary" onClick={() => closeRegAsk(null)}>Cancel</Button>
+                <Button size="md" variant="primary" disabled={!!bad} onClick={() => closeRegAsk(regAsk.date)}>{regAsk.edit ? 'Save Date' : 'Generate'}</Button>
               </div>
             </div>
           </div>
@@ -1320,12 +1133,12 @@ function LaterDocsCell({ student, issuedRef, onIssue, onWithdraw, onToggle, busy
         <div className="flex items-center gap-1">
           {(ref || may('research_dept.manage')) && (
             <Button size="sm" variant="secondary" className="w-fit" onClick={() => onIssue(doc)}
-              title={ref ? `Print ${doc} again with the same number` : `Generate ${doc}`}>
+              title={ref ? `Print ${phdDocLabel(doc)} again with the same number` : `Generate ${phdDocLabel(doc)}`}>
               <FileText size={13} /> {ref ? 'Print' : 'Generate'}
             </Button>
           )}
           {ref && may('research_dept.manage') && (
-            <button onClick={() => onWithdraw(doc)} title={`Withdraw this ${doc}`}
+            <button onClick={() => onWithdraw(doc)} title={`Withdraw this ${phdDocLabel(doc)}`}
               className="inline-flex items-center p-1.5 rounded text-red-500 hover:bg-red-50 transition-colors">
               <Trash2 size={13} />
             </button>

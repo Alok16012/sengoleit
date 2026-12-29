@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import Button from './ui/Button'
-import { Save } from 'lucide-react'
+import RowActions from './ui/RowActions'
 import { isPhdStudent } from '../utils/isPhdStudent'
 
 // Research Dept → Fee Entry. The Ph.D fee a centre pays the university, set
@@ -13,8 +12,8 @@ export default function ResearchFeeEntry({ sessions, minFee, canEdit }) {
   const [rows, setRows] = useState(null)        // [{ id, program_id, session_id, fee }]
   const [missing, setMissing] = useState(false)
   const [sessionId, setSessionId] = useState('all')
-  const [draft, setDraft] = useState({})
-  const [saving, setSaving] = useState(false)
+  const [edit, setEdit] = useState(null)      // { id: programme, value }
+  const [saving, setSaving] = useState(null)  // the programme being written
 
   useEffect(() => {
     supabase.from('programs').select('id, program_name, programme_types(programme_type_name)').order('program_name')
@@ -29,40 +28,28 @@ export default function ResearchFeeEntry({ sessions, minFee, canEdit }) {
   const stored = (pid, sid) => (rows || []).find(r => r.id === keyOf(pid, sid))
   const fallback = pid => stored(pid, 'all')
 
-  // Typed values per session; an untouched box shows what is saved.
-  const valueOf = pid => {
-    const typed = draft[sessionId]?.[pid]
-    if (typed != null) return typed
-    const r = stored(pid, sessionId)
-    return r ? String(Math.round(Number(r.fee))) : ''
+  async function save(p) {
+    const fee = Math.round(Number(edit.value))
+    if (String(edit.value).trim() === '' || !Number.isFinite(fee) || fee < 0) return alert(`Enter a valid fee for ${p.program_name}.`)
+    if (fee < minFee) {
+      return alert(`${p.program_name}: ₹${fee.toLocaleString('en-IN')} is less than ₹${minFee.toLocaleString('en-IN')} — the highest amount in Payment Condition, which every document needs paid.\n\nSet a fee of at least ₹${minFee.toLocaleString('en-IN')}.`)
+    }
+    const row = { id: keyOf(p.id, sessionId), program_id: p.id, session_id: sessionId === 'all' ? null : sessionId, fee, updated_at: new Date().toISOString() }
+    setSaving(p.id)
+    const { error } = await supabase.from('research_fees').upsert(row, { onConflict: 'id' })
+    setSaving(null)
+    if (error) return alert('Could not save: ' + error.message)
+    setRows(prev => [...(prev || []).filter(r => r.id !== row.id), row])
+    setEdit(null)
   }
-  const setValue = (pid, v) => setDraft(d => ({ ...d, [sessionId]: { ...(d[sessionId] || {}), [pid]: v } }))
-
-  async function save() {
-    const upserts = [], removes = []
-    for (const p of programs) {
-      const raw = String(valueOf(p.id)).trim()
-      if (raw === '') { if (stored(p.id, sessionId)) removes.push(keyOf(p.id, sessionId)); continue }
-      const fee = Math.round(Number(raw))
-      if (!Number.isFinite(fee) || fee < 0) return alert(`Enter a valid fee for ${p.program_name}.`)
-      if (fee < minFee) {
-        return alert(`${p.program_name}: ₹${fee.toLocaleString('en-IN')} is less than ₹${minFee.toLocaleString('en-IN')} — the highest amount in Payment Condition, which every document needs paid.\n\nSet a fee of at least ₹${minFee.toLocaleString('en-IN')}.`)
-      }
-      upserts.push({ id: keyOf(p.id, sessionId), program_id: p.id, session_id: sessionId === 'all' ? null : sessionId, fee, updated_at: new Date().toISOString() })
-    }
-    setSaving(true)
-    if (upserts.length) {
-      const { error } = await supabase.from('research_fees').upsert(upserts, { onConflict: 'id' })
-      if (error) { setSaving(false); return alert('Could not save: ' + error.message) }
-    }
-    if (removes.length) {
-      const { error } = await supabase.from('research_fees').delete().in('id', removes)
-      if (error) { setSaving(false); return alert('Could not clear: ' + error.message) }
-    }
-    setSaving(false)
-    setDraft(d => ({ ...d, [sessionId]: {} }))
-    setRows(prev => [...(prev || []).filter(r => !removes.includes(r.id) && !upserts.some(u => u.id === r.id)), ...upserts])
-    alert('Ph.D fee saved.')
+  async function remove(p) {
+    const r = stored(p.id, sessionId), fb = sessionId !== 'all' && fallback(p.id)
+    if (!confirm(`Delete the fee of ${p.program_name} (₹${Math.round(Number(r.fee)).toLocaleString('en-IN')})?\n\n${fb ? `The all-sessions fee, ₹${Math.round(Number(fb.fee)).toLocaleString('en-IN')}, will apply instead.` : 'The fee will then come from Fee Management.'}`)) return
+    setSaving(p.id)
+    const { error } = await supabase.from('research_fees').delete().eq('id', r.id)
+    setSaving(null)
+    if (error) return alert('Could not delete: ' + error.message)
+    setRows(prev => (prev || []).filter(x => x.id !== r.id))
   }
 
   if (rows == null) return <p className="text-center text-gray-400 py-12 text-sm">Loading…</p>
@@ -79,12 +66,12 @@ export default function ResearchFeeEntry({ sessions, minFee, canEdit }) {
         <p className="text-xs text-gray-500 mt-0.5">
           The whole Ph.D fee the centre pays the university. It replaces Fee Management and the centre's sharing for these
           programmes. It cannot be less than <b>₹{minFee.toLocaleString('en-IN')}</b>, the highest amount in Payment Condition.
-          Leave a box empty to use the all-sessions fee (or Fee Management if none).
+          A programme without a fee here uses the all-sessions fee (or Fee Management if none).
         </p>
       </div>
       <div>
         <label className="block text-[11px] font-semibold text-gray-500 mb-1">Session</label>
-        <select value={sessionId} onChange={e => setSessionId(e.target.value)}
+        <select value={sessionId} onChange={e => { setSessionId(e.target.value); setEdit(null) }}
           className="px-3 py-2 border border-gray-200 rounded-xl text-sm bg-white w-72 focus:outline-none focus:border-[#933d18]">
           <option value="all">All Sessions (fallback)</option>
           {sessions.map(s => <option key={s.id} value={s.id}>{s.session_name}</option>)}
@@ -95,36 +82,43 @@ export default function ResearchFeeEntry({ sessions, minFee, canEdit }) {
           <tr className="text-[11px] uppercase tracking-wide text-gray-400 text-left">
             <th className="py-1.5 font-bold">Programme</th>
             <th className="py-1.5 font-bold w-56">Fee (₹)</th>
+            {canEdit && <th className="py-1.5 font-bold w-36 text-right">Action</th>}
           </tr>
         </thead>
         <tbody>
           {programs.length === 0 && (
-            <tr><td colSpan={2} className="py-6 text-center text-gray-400">No Ph.D programme found.</td></tr>
+            <tr><td colSpan={3} className="py-6 text-center text-gray-400">No Ph.D programme found.</td></tr>
           )}
           {programs.map(p => {
-            const fb = sessionId !== 'all' ? fallback(p.id) : null
-            const val = Number(valueOf(p.id))
-            const low = String(valueOf(p.id)).trim() !== '' && val < minFee
+            const own = stored(p.id, sessionId), fb = sessionId !== 'all' ? fallback(p.id) : null
+            const editing = edit?.id === p.id
+            const low = editing && String(edit.value).trim() !== '' && Number(edit.value) < minFee
             return (
               <tr key={p.id} className="border-t border-gray-100">
-                <td className="py-2.5 font-semibold text-gray-800">{p.program_name}</td>
-                <td className="py-2">
-                  <input type="number" min={minFee} value={valueOf(p.id)} disabled={!canEdit}
-                    placeholder={fb ? `All sessions: ${Math.round(fb.fee)}` : 'Fee Management'}
-                    onChange={e => setValue(p.id, e.target.value)}
-                    className={`w-full px-2.5 py-1.5 border rounded-lg text-sm focus:outline-none focus:border-[#933d18] ${low ? 'border-red-300 bg-red-50' : 'border-gray-200'}`} />
-                  {low && <p className="text-[10px] text-red-600 mt-0.5">At least ₹{minFee.toLocaleString('en-IN')}</p>}
+                <td className="py-2.5 pr-3 font-semibold text-gray-800">{p.program_name}</td>
+                <td className="py-2 pr-3">
+                  {editing ? (
+                    <>
+                      <input type="number" min={minFee} autoFocus value={edit.value} aria-label={`Fee for ${p.program_name}`}
+                        onChange={e => setEdit({ id: p.id, value: e.target.value })} onKeyDown={e => e.key === 'Enter' && save(p)}
+                        className={`w-full px-2.5 py-1.5 border rounded-lg text-sm focus:outline-none focus:border-[#933d18] ${low ? 'border-red-300 bg-red-50' : 'border-gray-200'}`} />
+                      {low && <p className="text-[10px] text-red-600 mt-0.5">At least ₹{minFee.toLocaleString('en-IN')}</p>}
+                    </>
+                  ) : own ? <span className="font-bold text-gray-900">₹{Math.round(Number(own.fee)).toLocaleString('en-IN')}</span>
+                    : <span className="text-gray-400">{fb ? `All sessions: ₹${Math.round(Number(fb.fee)).toLocaleString('en-IN')}` : 'From Fee Management'}</span>}
                 </td>
+                {canEdit && (
+                  <td className="py-2 text-right">
+                    <RowActions editing={editing} busy={saving === p.id} disabled={missing} editLabel={own ? 'Edit' : 'Set fee'}
+                      onEdit={() => setEdit({ id: p.id, value: own ? String(Math.round(Number(own.fee))) : '' })}
+                      onSave={() => save(p)} onCancel={() => setEdit(null)} onDelete={own ? () => remove(p) : null} deleteTitle="Delete this fee" />
+                  </td>
+                )}
               </tr>
             )
           })}
         </tbody>
       </table>
-      {canEdit && (
-        <div className="flex justify-end">
-          <Button size="sm" onClick={save} disabled={saving || missing}><Save size={14} /> {saving ? 'Saving…' : 'Save Fee'}</Button>
-        </div>
-      )}
     </div>
   )
 }
