@@ -209,8 +209,13 @@ export default function ResearchMasterPanel({ letters, sessions, canEdit, sel, o
                 {draft && <p className="text-xs font-semibold text-amber-700 mt-1">Not saved yet — press Save.</p>}
                 {!draft && own && missingFields(doc, own).length > 0 && <p className="text-xs font-semibold text-amber-700 mt-1">Still needed: {missingFields(doc, own).join(', ')}</p>}
               </div>
-              {canEdit && <RowActions editing={open} busy={saving} onSave={save} onCancel={own || draft ? reset : null}
-                onEdit={() => setEditing(true)} onDelete={own ? () => remove(own) : null} deleteTitle={`Delete the ${phdDocLabel(doc)} settings`} />}
+              <div className="flex items-center gap-2 shrink-0">
+                <button type="button" onClick={preview} className="inline-flex items-center gap-1 text-xs font-semibold text-[#933d18] bg-[#933d18]/8 hover:bg-[#933d18]/15 px-2.5 py-1.5 rounded-lg whitespace-nowrap">
+                  <Eye size={12} /> Preview PDF
+                </button>
+                {canEdit && <RowActions editing={open} busy={saving} onSave={save} onCancel={own || draft ? reset : null}
+                  onEdit={() => setEditing(true)} onDelete={own ? () => remove(own) : null} deleteTitle={`Delete the ${phdDocLabel(doc)} settings`} />}
+              </div>
             </div>
             <div className="grid sm:grid-cols-3 lg:grid-cols-6 gap-3 items-start">
               {spec.fields.flatMap(f => {
@@ -248,17 +253,11 @@ export default function ResearchMasterPanel({ letters, sessions, canEdit, sel, o
                       <RotateCcw size={12} /> Standard format
                     </button>
                   )}
-                  <button type="button" onClick={preview} className="inline-flex items-center gap-1 text-xs font-semibold text-[#933d18] bg-[#933d18]/8 hover:bg-[#933d18]/15 px-2.5 py-1.5 rounded-lg">
-                    <Eye size={12} /> Preview PDF
-                  </button>
                 </div>
               </div>
               <textarea id="phd-format" rows={doc === 'Hall Ticket' ? 4 : 14} value={wording} disabled={!open}
                 onChange={e => set({ format: e.target.value })} className={`${inp} leading-relaxed`} />
               {unknown.length > 0 && <p className="text-xs font-semibold text-red-600 mt-1">Not a known field: {unknown.map(f => `{${f}}`).join(', ')}</p>}
-              <p className="text-[11px] text-gray-400 mt-1">
-                {'{Name}'} and the other fields in brackets fill in by themselves · <b>**bold**</b> · # heading · an empty line starts a new paragraph · “Label | value” makes a table row
-              </p>
             </div>
           </div>
 
