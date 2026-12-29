@@ -8,7 +8,7 @@ import {
   LayoutDashboard, Wallet, Star,
   UserPlus, FileText, Truck, Settings, PanelLeftClose, PanelLeftOpen,
   Clock, CheckCircle, XCircle, ClipboardList, CreditCard, Send,
-  GraduationCap, ScrollText, BadgeCheck, TrendingUp, Ticket, Tag,
+  GraduationCap, ScrollText, BadgeCheck, TrendingUp, Files, Ticket, Tag,
   ChevronDown, ChevronRight, ShieldCheck, IndianRupee, FlaskConical, RefreshCw, UserCog, Network
 } from 'lucide-react'
 import { moduleForPath } from '../../utils/permissions'
@@ -59,30 +59,6 @@ const adminLinks = [
   { to: '/admin/users', icon: UserCog, label: 'User Management' },
 ]
 
-const reportItems = (base) => [
-  { to: `${base}/reports/pending`, icon: Clock, label: 'Pending Student List' },
-  { to: `${base}/reports/hold`, icon: ClipboardList, label: 'Hold Student List' },
-  { to: `${base}/reports/forwarding`, icon: Send, label: 'Forwarding Student List' },
-  { to: `${base}/reports/approved`, icon: CheckCircle, label: 'Approved Student List' },
-  { to: `${base}/reports/rejected`, icon: XCircle, label: 'Rejected Student List' },
-  { to: `${base}/reports/document-summary`, icon: FileText, label: 'Document Summary' },
-  // Couriers the university sent this centre (entered in admin Courier Details).
-  { to: `${base}/courier`, icon: Truck, label: 'Courier Details' },
-  // Courier Summary / University Courier are unbuilt ("Coming Soon" shells) —
-  // advertising them in the sidebar only sent centers to dead pages.
-  { to: `${base}/reports/payment-summary`, icon: CreditCard, label: 'Payment Summary' },
-  { to: `${base}/balance`, icon: Wallet, label: 'Wallet Summary' },
-  { to: `${base}/reports/course-fee`, icon: GraduationCap, label: 'Center Course Fee' },
-  { to: `${base}/reports/syllabus`, icon: ScrollText, label: 'Syllabus' },
-  { to: `${base}/reports/credentials`, icon: BadgeCheck, label: 'Credentials' },
-  { to: `${base}/reports/progress`, icon: TrendingUp, label: 'Student Progress' },
-  { to: `${base}/reports/wallet-coupon`, icon: Ticket, label: 'Wallet Coupon' },
-  { to: `${base}/reports/admission-coupon`, icon: Tag, label: 'Admission Coupon' },
-  { to: `${base}/reports/course-coupon`, icon: GraduationCap, label: 'Course Coupon' },
-  // Discounts on the certificates of Apply Now — given to centers only.
-  { to: `${base}/reports/other-coupon`, icon: Award, label: 'Other Coupon' },
-]
-
 const superCenterNavGroups = [
   { items: [{ to: '/super-center/dashboard', icon: LayoutDashboard, label: 'Dashboard' }] },
   {
@@ -102,47 +78,53 @@ const superCenterNavGroups = [
   },
   {
     group: 'Reports',
-    items: reportItems('/super-center').filter(
-      item => ![
-        '/super-center/reports/course-fee',
-        '/super-center/reports/credentials',
-        '/super-center/reports/wallet-coupon',
-        '/super-center/reports/admission-coupon',
-        '/super-center/reports/course-coupon',
-        '/super-center/reports/other-coupon',
-        '/super-center/reports/progress',   // unbuilt "Coming Soon" shell
-      ].includes(item.to)
-    ),
+    items: [
+      { to: '/super-center/reports/pending', icon: Clock, label: 'Pending Student List' },
+      { to: '/super-center/reports/hold', icon: ClipboardList, label: 'Hold Student List' },
+      { to: '/super-center/reports/forwarding', icon: Send, label: 'Forwarding Student List' },
+      { to: '/super-center/reports/approved', icon: CheckCircle, label: 'Approved Student List' },
+      { to: '/super-center/reports/rejected', icon: XCircle, label: 'Rejected Student List' },
+      { to: '/super-center/reports/document-summary', icon: FileText, label: 'Document Summary' },
+      // Couriers the university sent (entered in admin Courier Details).
+      { to: '/super-center/courier', icon: Truck, label: 'Courier Details' },
+      { to: '/super-center/reports/payment-summary', icon: CreditCard, label: 'Payment Summary' },
+      { to: '/super-center/balance', icon: Wallet, label: 'Wallet Summary' },
+      { to: '/super-center/reports/syllabus', icon: ScrollText, label: 'Syllabus' },
+    ],
   },
 ]
 
-const centerNavGroups = [
-  { items: [{ to: '/center/dashboard', icon: LayoutDashboard, label: 'Dashboard' }] },
-  {
-    group: 'Entry',
-    items: [
-      { to: '/center/students/new', icon: UserPlus, label: 'Student Entry', end: true },
-      { to: '/center/students', icon: Users, label: 'Student Status List', end: true },
-      // Raising the next term's re-registration is a routine, recurring job —
-      // it needed its own screen, not one button buried in a student's row.
-      { to: '/center/re-registration', icon: RefreshCw, label: 'Re-Registration' },
-      { to: '/center/balance', icon: Wallet, label: 'Wallet Summary' },
-      // Courier Entry / Answersheet / Supplementary are unbuilt "Coming Soon"
-      // shells — hidden until the features exist.
-    ],
-  },
-  {
-    group: 'Reports',
-    // Wallet Summary lives in the Entry group for centers (renamed from Payment
-    // Deposit); also hide the pending/hold/rejected/progress lists for centers.
-    items: reportItems('/center').filter(item => ![
-      '/center/balance',
-      '/center/reports/pending',
-      '/center/reports/hold',
-      '/center/reports/rejected',
-      '/center/reports/progress',
-    ].includes(item.to)),
-  },
+// A center's menu, grouped like the office's.
+const centerLinks = [
+  { to: '/center/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
+  { label: 'Student Management', icon: Users, children: [
+    { to: '/center/students/new', icon: UserPlus, label: 'Student Entry', end: true },
+    { to: '/center/students', icon: Users, label: 'Student Status List', end: true },
+    { to: '/center/re-registration', icon: RefreshCw, label: 'Re-Registration' },
+    { to: '/center/reports/forwarding', icon: Send, label: 'Forwarding Student List' },
+    { to: '/center/reports/approved', icon: CheckCircle, label: 'Approved Student List' },
+  ] },
+  { label: 'Documents', icon: Files, children: [
+    { to: '/center/reports/document-summary', icon: FileText, label: 'Document Summary' },
+    // Couriers the university sent this center (entered in admin Courier Details).
+    { to: '/center/courier', icon: Truck, label: 'Courier Details' },
+    { to: '/center/reports/credentials', icon: BadgeCheck, label: 'Credentials' },
+  ] },
+  { label: 'Accounts & Finance', icon: Wallet, children: [
+    { to: '/center/balance', icon: Wallet, label: 'Wallet Summary' },
+    { to: '/center/reports/payment-summary', icon: CreditCard, label: 'Payment Summary' },
+    { to: '/center/reports/course-fee', icon: GraduationCap, label: 'Center Course Fee' },
+  ] },
+  { label: 'Academics', icon: BookOpen, children: [
+    { to: '/center/reports/syllabus', icon: ScrollText, label: 'Syllabus' },
+  ] },
+  { label: 'Coupon Management', icon: Ticket, children: [
+    { to: '/center/reports/wallet-coupon', icon: Ticket, label: 'Wallet Coupon' },
+    { to: '/center/reports/admission-coupon', icon: Tag, label: 'Admission Coupon' },
+    { to: '/center/reports/course-coupon', icon: GraduationCap, label: 'Course Coupon' },
+    // Discounts on the certificates of Apply Now — given to centers only.
+    { to: '/center/reports/other-coupon', icon: Award, label: 'Other Coupon' },
+  ] },
 ]
 
 const masterNavGroups = [
@@ -208,7 +190,7 @@ export default function Sidebar() {
       .filter(l => (l.children ? l.children.length > 0 : staffMayOpen(l))) }] :
     role === 'super_center' ? superCenterNavGroups.map(g => (g.group === 'Entry' && studentEntry
       ? { ...g, items: [{ to: '/super-center/students/new', icon: UserPlus, label: 'Student Entry', end: true }, ...g.items] } : g)) :
-    role === 'center' ? centerNavGroups :
+    role === 'center' ? [{ items: centerLinks }] :
     role === 'master_center' ? masterNavGroups :
     role === 'document_dept' ? docDeptNavGroups :
     studentNavGroups
@@ -260,10 +242,12 @@ export default function Sidebar() {
     )
   }
 
+  // Beside main menus, a page of the first level (Dashboard) looks like them.
+  const grouped = navGroups.some(g => g.items.some(i => i.children))
   const link = ({ to, icon: Icon, label, end }, nested, wide = !mini) => (
     <NavLink key={to} to={to} end={end} title={wide ? undefined : label} aria-label={wide ? undefined : label}
-      className={({ isActive }) => `relative flex items-center text-sm font-medium rounded-xl transition-all duration-150 ${wide ? 'gap-3' : 'justify-center'} ${
-        nested ? 'px-3 py-2' : wide ? 'px-3 py-2.5' : 'h-10'} ${isActive ? 'bg-[#933d18] text-white shadow-sm' : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'}`}>
+      className={({ isActive }) => `relative flex items-center text-sm ${grouped && !nested ? 'font-semibold' : 'font-medium'} rounded-xl transition-all duration-150 ${!wide ? 'justify-center' : grouped && !nested ? 'gap-2' : 'gap-3'} ${
+        nested ? 'px-3 py-2' : wide ? 'px-3 py-2.5' : 'h-10'} ${isActive ? 'bg-[#933d18] text-white shadow-sm' : `${grouped && !nested ? 'text-gray-800' : 'text-gray-600'} hover:bg-gray-50 hover:text-gray-900`}`}>
       {({ isActive }) => (
         <>
           <Icon size={wide ? 16 : 18} className={`shrink-0 ${isActive ? 'text-white/80' : 'text-gray-400'}`} />
@@ -309,7 +293,7 @@ export default function Sidebar() {
         </div>
         {!mini && (
           <div className="flex-1 min-w-0">
-            <h1 className="text-base font-black text-gray-900 leading-tight truncate">
+            <h1 className="text-base font-black text-gray-900 leading-tight line-clamp-2 break-words" title={centerName || undefined}>
               {role === 'super_center' || role === 'center' ? (centerName || 'My Portal') : role === 'master_center' ? (profile?.full_name || 'My Portal') : 'Sengol'}
             </h1>
             <span className="text-[10px] font-bold text-[#933d18] uppercase tracking-[0.2em]">
