@@ -8,9 +8,10 @@ import { formatDate, formatDateLong } from './formatDate'
 //
 // ref = the reference series (prefix + next number) under the label the
 // document uses; ref2 a second series; date the date of issue. noNextRef hides
-// the Next Reference preview for that document.
+// the Next Reference preview for that document; noFormat its Format box (it
+// always prints the standard wording).
 export const PHD_DOCS = [
-  { name: 'Hall Ticket', fields: [
+  { name: 'Hall Ticket', noFormat: true, fields: [
     { k: 'testDate', label: 'Entrance (Exam) Date' },
     { k: 'testDate2', label: '2nd Sitting Date', optional: true },
     { k: 'examTime', label: 'Exam Time', placeholder: '10.00 a.m. to 01.00 p.m.' },

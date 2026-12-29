@@ -236,29 +236,31 @@ export default function ResearchMasterPanel({ letters, sessions, canEdit, sel, o
               <p className="text-[11px] text-gray-500 mt-3">Two sittings set — issuing this letter will ask which sitting the candidate gets.</p>
             )}
 
-            <div className="mt-4 pt-4 border-t border-gray-200">
-              <div className="flex items-end justify-between gap-3 flex-wrap mb-1.5">
-                <label htmlFor="phd-format" className="text-[11px] font-semibold text-gray-600">
-                  Format <span className="font-normal text-gray-400">— {doc === 'Hall Ticket' ? 'the note printed under the Hall Ticket’s details' : 'what is printed in the PDF'}</span>
-                </label>
-                <div className="flex items-center gap-2 flex-wrap">
-                  {open && (
-                    <select value="" onChange={e => insert(e.target.value)} aria-label="Insert field" className="px-2 py-1.5 border border-gray-200 rounded-lg text-xs bg-white">
-                      <option value="">Insert field…</option>
-                      {PRINT_FIELDS.map(f => <option key={f} value={f}>{`{${f}}`}</option>)}
-                    </select>
-                  )}
-                  {open && wording.trim() !== base.trim() && (
-                    <button type="button" onClick={() => set({ format: '' })} className="inline-flex items-center gap-1 text-xs font-semibold text-gray-600 bg-gray-100 hover:bg-gray-200 px-2.5 py-1.5 rounded-lg">
-                      <RotateCcw size={12} /> Standard format
-                    </button>
-                  )}
+            {!spec.noFormat && (
+              <div className="mt-4 pt-4 border-t border-gray-200">
+                <div className="flex items-end justify-between gap-3 flex-wrap mb-1.5">
+                  <label htmlFor="phd-format" className="text-[11px] font-semibold text-gray-600">
+                    Format <span className="font-normal text-gray-400">— what is printed in the PDF</span>
+                  </label>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {open && (
+                      <select value="" onChange={e => insert(e.target.value)} aria-label="Insert field" className="px-2 py-1.5 border border-gray-200 rounded-lg text-xs bg-white">
+                        <option value="">Insert field…</option>
+                        {PRINT_FIELDS.map(f => <option key={f} value={f}>{`{${f}}`}</option>)}
+                      </select>
+                    )}
+                    {open && wording.trim() !== base.trim() && (
+                      <button type="button" onClick={() => set({ format: '' })} className="inline-flex items-center gap-1 text-xs font-semibold text-gray-600 bg-gray-100 hover:bg-gray-200 px-2.5 py-1.5 rounded-lg">
+                        <RotateCcw size={12} /> Standard format
+                      </button>
+                    )}
+                  </div>
                 </div>
+                <textarea id="phd-format" rows={14} value={wording} disabled={!open}
+                  onChange={e => set({ format: e.target.value })} className={`${inp} leading-relaxed`} />
+                {unknown.length > 0 && <p className="text-xs font-semibold text-red-600 mt-1">Not a known field: {unknown.map(f => `{${f}}`).join(', ')}</p>}
               </div>
-              <textarea id="phd-format" rows={doc === 'Hall Ticket' ? 4 : 14} value={wording} disabled={!open}
-                onChange={e => set({ format: e.target.value })} className={`${inp} leading-relaxed`} />
-              {unknown.length > 0 && <p className="text-xs font-semibold text-red-600 mt-1">Not a known field: {unknown.map(f => `{${f}}`).join(', ')}</p>}
-            </div>
+            )}
           </div>
 
           <div>
