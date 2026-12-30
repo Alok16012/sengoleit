@@ -30,7 +30,7 @@ export default function SyllabusReport() {
     supabase.from('academic_sessions').select('id, session_name, status').order('start_date', { ascending: true, nullsFirst: false }).order('session_name')
       .then(({ data }) => setSessions((data || []).filter(s => (s.status || 'Active').toLowerCase() !== 'inactive')))
     Promise.all([
-      fetchAllRows(() => supabase.from('programs').select('id, program_name, complete_duration, departments(name)').order('program_name').order('id')),
+      fetchAllRows(() => supabase.from('programs').select('id, program_name, complete_duration, phd_school').order('program_name').order('phd_school').order('id')),
       fetchAllRows(() => supabase.from('syllabus_subjects').select('program_id, session_id').order('id')),
       fetchAllRows(() => supabase.from('course_syllabus_pdfs').select('program_id, session_id').order('id')),
     ]).then(([p, subs, pdfs]) => {

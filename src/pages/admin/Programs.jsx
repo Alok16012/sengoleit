@@ -8,6 +8,7 @@ import Button from '../../components/ui/Button'
 import Badge from '../../components/ui/Badge'
 import { Edit, Trash2, Plus, Search, X, Check } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
+import { programLabel } from '../../utils/programLabel'
 
 const calcSemesters = (p) => {
   if (!p.duration) return p.semester_year || '—'
@@ -90,7 +91,7 @@ export default function Programs() {
   async function handleBulkDelete() {
     const ids = filtered.filter(p => picked.has(p.id)).map(p => p.id)
     if (!ids.length || bulkDeleting) return
-    const names = filtered.filter(p => picked.has(p.id)).map(p => p.program_name).filter(Boolean)
+    const names = filtered.filter(p => picked.has(p.id)).map(programLabel).filter(Boolean)
 
     const students = await countBy('students', 'programme_id', ids)
     if (students === null) { alert('Could not check which programs have students, so nothing was deleted.'); return }
@@ -141,7 +142,7 @@ export default function Programs() {
     if (typeFilter !== 'all' && p.programme_type_id !== typeFilter) return false
     if (modeFilter !== 'all' && (p.study_modes?.mode_name || '') !== modeFilter) return false
     const haystack = [
-      p.program_name, p.course_code, p.enrollment_code, p.short_name,
+      programLabel(p), p.course_code, p.enrollment_code, p.short_name,
       p.stream, p.eligibility, p.status, p.complete_duration,
       p.universities?.university_name, p.departments?.name,
       p.programme_types?.programme_type_name,
@@ -225,7 +226,7 @@ export default function Programs() {
             ...(modeFilter !== 'all' ? [`Mode: ${modeOptions.find(m => m.id === modeFilter)?.mode_name || ''}`] : []),
           ]}
           columns={[
-            { header: 'Program Name', value: p => p.program_name || '' },
+            { header: 'Program Name', value: programLabel },
             { header: 'Course Code', value: p => p.course_code || '' },
             { header: 'Enrollment Code', value: p => p.enrollment_code || '' },
             { header: 'Short Name', value: p => p.short_name || '' },
@@ -320,7 +321,7 @@ export default function Programs() {
                   </button>
                 </Td>
                 <Td className="text-gray-400 text-xs w-10">{i + 1}</Td>
-                <Td><p className="font-semibold text-gray-900 whitespace-nowrap">{p.program_name}</p></Td>
+                <Td><p className="font-semibold text-gray-900 whitespace-nowrap">{programLabel(p)}</p></Td>
                 <Td className="text-gray-500 text-xs whitespace-nowrap">{p.course_code || '—'}</Td>
                 <Td>
                   {p.enrollment_code

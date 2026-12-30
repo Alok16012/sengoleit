@@ -3,6 +3,7 @@ import { supabase } from '../../lib/supabase'
 import { Table, Thead, Tbody, Th, Td, Tr } from '../../components/ui/Table'
 import PageHeader from '../../components/ui/PageHeader'
 import Badge from '../../components/ui/Badge'
+import { programLabel } from '../../utils/programLabel'
 import { Search } from 'lucide-react'
 
 export default function ProgramsView() {
@@ -16,7 +17,7 @@ export default function ProgramsView() {
 
   useEffect(() => {
     Promise.all([
-      supabase.from('programs').select('*, departments(name), programme_types(programme_type_name)').eq('status', 'Active').order('program_name'),
+      supabase.from('programs').select('*, departments(name), programme_types(programme_type_name)').eq('status', 'Active').order('program_name').order('phd_school'),
       supabase.from('departments').select('id, name').order('name'),
       supabase.from('programme_types').select('id, programme_type_name').order('programme_type_name'),
     ]).then(([progs, depts, types]) => {
@@ -28,7 +29,7 @@ export default function ProgramsView() {
   }, [])
 
   const filtered = data.filter(p => {
-    const matchSearch = `${p.program_name} ${p.course_code} ${p.stream}`.toLowerCase().includes(search.toLowerCase())
+    const matchSearch = `${programLabel(p)} ${p.course_code} ${p.stream}`.toLowerCase().includes(search.toLowerCase())
     const matchDept = !deptFilter || p.department_id === deptFilter
     const matchType = !typeFilter || p.programme_type_id === typeFilter
     return matchSearch && matchDept && matchType
@@ -90,7 +91,7 @@ export default function ProgramsView() {
               <Tr key={p.id}>
                 <Td className="text-gray-400 text-xs w-10">{i + 1}</Td>
                 <Td>
-                  <p className="font-semibold text-gray-900">{p.program_name}</p>
+                  <p className="font-semibold text-gray-900">{programLabel(p)}</p>
                   {p.stream && <p className="text-xs text-gray-400 mt-0.5">{p.stream}</p>}
                 </Td>
                 <Td className="font-mono text-xs text-gray-500">{p.course_code || '—'}</Td>

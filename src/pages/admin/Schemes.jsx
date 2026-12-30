@@ -74,7 +74,7 @@ export default function Schemes() {
   // nothing to set before the fetch.
   async function loadAll() {
     const [pr, dp, pt, sy] = await Promise.all([
-      supabase.from('programs').select('id, program_name, department_id, programme_type_id, duration, semester_year, departments(name)'),
+      supabase.from('programs').select('id, program_name, department_id, programme_type_id, duration, semester_year, phd_school'),
       supabase.from('departments').select('id, name').order('name'),
       supabase.from('programme_types').select('id, programme_type_name').order('programme_type_name'),
       fetchAllRows(() => supabase.from('syllabus_subjects').select('program_id').order('id')),

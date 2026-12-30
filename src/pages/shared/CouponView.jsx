@@ -57,7 +57,7 @@ export default function CouponView({ type = 'wallet' }) {
         }
         ;(type === 'approval' ? fetchCodeCenters(data.id) : type === 'other' ? fetchDocumentCouponUsers() : fetchCouponUsers(data.id)).then(setUsedBy)
         if (type === 'course') {
-          supabase.from('programs').select('id, program_name, departments(name)')
+          supabase.from('programs').select('id, program_name, phd_school')
             .then(({ data: pr }) => setProgramNames(Object.fromEntries((pr || []).map(p => [p.id, programLabel(p)]))))
         }
         // Order by created_at if it exists, otherwise fall back to an

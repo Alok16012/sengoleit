@@ -13,6 +13,7 @@ import { fetchAllRows } from '../../utils/fetchAllRows'
 import CenterCourses from './CenterCourses'
 import OtherFees from './OtherFees'
 import { useAuth } from '../../context/AuthContext'
+import { programLabel } from '../../utils/programLabel'
 
 // category types:
 //  'entry'     = one-time (Prospectus etc.)
@@ -142,7 +143,7 @@ export default function FeeManagement() {
       .then(({ data }) => setDepartments(data || []))
     supabase.from('programme_types').select('id, programme_type_name').order('programme_type_name')
       .then(({ data }) => setProgrammeTypes(data || []))
-    supabase.from('programs').select('id, program_name, department_id, programme_type_id, duration, semester_year').order('program_name')
+    supabase.from('programs').select('id, program_name, phd_school, department_id, programme_type_id, duration, semester_year').order('program_name').order('phd_school')
       .then(({ data }) => setPrograms(data || []))
     supabase.from('academic_sessions').select('id, session_name').or('status.eq.Active,status.is.null').order('start_date', { ascending: true, nullsFirst: false }).order('session_name')
       .then(({ data }) => setSessions(data || []))
@@ -159,7 +160,7 @@ export default function FeeManagement() {
     // than that used to read as "No fee yet" here.
     const { data } = await fetchAllRows(() => supabase
       .from('fee_structures')
-      .select('id, total_semesters, program_id, session_id, valid_from, valid_to, programs(program_name), academic_sessions(session_name), fee_items(label, category, amount, sort_order)')
+      .select('id, total_semesters, program_id, session_id, valid_from, valid_to, programs(program_name, phd_school), academic_sessions(session_name), fee_items(label, category, amount, sort_order)')
       .order('created_at', { ascending: false })
       .order('id'))
     setMasterList(data || [])
@@ -186,7 +187,7 @@ export default function FeeManagement() {
     const selectedRows = feeRows.filter(r => doneSelected.has(r.program_id))
     if (!selectedRows.length) return
     const programIds = selectedRows.map(r => r.program_id)
-    const names = selectedRows.map(r => r.programs?.program_name || 'Unknown').join(', ')
+    const names = selectedRows.map(r => programLabel(r.programs) || 'Unknown').join(', ')
     // Count center_courses entries that will cascade-delete
     const allStructIds = selectedRows.flatMap(r => (r.__sessions || [r]).map(s => s.id).filter(Boolean))
     const { count } = await supabase.from('center_courses')
@@ -553,7 +554,7 @@ export default function FeeManagement() {
     const q = progSearch.trim().toLowerCase()
     if (!q) return []
     return dropFee(programs).filter(p =>
-      (p.program_name || '').toLowerCase().includes(q) ||
+      programLabel(p).toLowerCase().includes(q) ||
       (p.short_name || '').toLowerCase().includes(q)
     ).slice(0, 40)
   })()
@@ -573,7 +574,7 @@ export default function FeeManagement() {
   const perSem          = dividePerSem + multiply1PerSem + multiply2PerSem  // Sem 2+ recurring
   const grandTotal      = entryTotal + divideTotal + multiply1PerSem * totalSems + multiply2PerSem * Math.max(totalSems - 1, 0)
   const progName = selectedProgIds.size === 1
-    ? (programs.find(p => p.id === [...selectedProgIds][0])?.program_name || '')
+    ? programLabel(programs.find(p => p.id === [...selectedProgIds][0]))
     : selectedProgIds.size > 1 ? `${selectedProgIds.size} programs selected` : ''
 
   return (
@@ -673,7 +674,7 @@ export default function FeeManagement() {
                 if (masterType !== 'all' && prog?.programme_type_id !== masterType) return false
                 if (masterSession !== 'all' && s.session_id !== masterSession) return false
                 if (q && !(
-                  (s.programs?.program_name || '').toLowerCase().includes(q) ||
+                  programLabel(s.programs).toLowerCase().includes(q) ||
                   (s.academic_sessions?.session_name || '').toLowerCase().includes(q)
                 )) return false
                 return true
@@ -704,7 +705,7 @@ export default function FeeManagement() {
                 .filter(p => {
                   if (masterDept !== 'all' && p.department_id !== masterDept) return false
                   if (masterType !== 'all' && p.programme_type_id !== masterType) return false
-                  if (q && !(p.program_name || '').toLowerCase().includes(q)) return false
+                  if (q && !programLabel(p).toLowerCase().includes(q)) return false
                   return true
                 })
                 .map(p => ({
@@ -715,7 +716,7 @@ export default function FeeManagement() {
                   // programme (a 3-year Ph.D is 6) — doubling it for Year
                   // mode overstated the course total in the fee master/PDF.
                   total_semesters: p.duration || null,
-                  programs: { program_name: p.program_name },
+                  programs: { program_name: p.program_name, phd_school: p.phd_school },
                 }))
               const expiredRows = feeRows.filter(r => r.__validity === 'expired')
               const allRows = masterStatus === 'done' ? feeRows
@@ -771,7 +772,7 @@ export default function FeeManagement() {
                 `${allRows.length} courses (${feeRows.length} with fee, ${programRows.length} without)`,
               ]}
               columns={[
-                { header: 'Program', value: r => r.programs?.program_name || '' },
+                { header: 'Program', value: r => programLabel(r.programs) },
                 { header: 'Department', value: r => deptMap[progMap[r.program_id]?.department_id] || '' },
                 { header: 'Session', value: r => r.__programOnly ? 'All Sessions'
                   : (r.__sessions || [r]).map(x => x.academic_sessions?.session_name).filter(Boolean).join(', ') },
@@ -883,7 +884,7 @@ export default function FeeManagement() {
                           <td className="px-4 py-3 text-gray-400 text-xs">{i + 1}</td>
                           <td className="px-4 py-3">
                             <div className="flex items-center gap-2">
-                              <p className="font-semibold text-gray-900">{struct.programs?.program_name || '—'}</p>
+                              <p className="font-semibold text-gray-900">{programLabel(struct.programs) || '—'}</p>
                               <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700">No fee yet</span>
                             </div>
                             <p className="text-xs text-gray-400 mt-0.5">Fee structure not created</p>
@@ -931,7 +932,7 @@ export default function FeeManagement() {
                         </td>
                         <td className="px-4 py-3 text-gray-400 text-xs">{i + 1}</td>
                         <td className="px-4 py-3">
-                          <p className="font-semibold text-gray-900">{struct.programs?.program_name || '—'}</p>
+                          <p className="font-semibold text-gray-900">{programLabel(struct.programs) || '—'}</p>
                           <p className="text-xs text-gray-400 mt-0.5">{struct.fee_items?.length || 0} fee components</p>
                         </td>
                         <td className="px-4 py-3 text-gray-600 text-xs">
@@ -1184,7 +1185,7 @@ export default function FeeManagement() {
                         selectedProgIds.has(p.id) ? 'bg-[#933d18]/5' : 'hover:bg-gray-50'}`}>
                       <input type="checkbox" readOnly checked={selectedProgIds.has(p.id)} className="accent-[#933d18] w-4 h-4 pointer-events-none" />
                       <span className="flex-1 min-w-0">
-                        <span className="text-xs font-semibold text-gray-800">{p.program_name}</span>
+                        <span className="text-xs font-semibold text-gray-800">{programLabel(p)}</span>
                         {p.short_name && (
                           <span className="ml-1.5 text-[10px] font-bold text-[#933d18] bg-[#933d18]/8 px-1.5 py-0.5 rounded">{p.short_name}</span>
                         )}
@@ -1223,7 +1224,7 @@ export default function FeeManagement() {
                 selectedIds={selectedProgIds}
                 onChange={v => { setSelectedProgIds(v); setIsEditMode(false); setSaved(false) }}
                 options={filteredProgs}
-                getLabel={p => p.program_name}
+                getLabel={programLabel}
                 getSubLabel={p => p.short_name}
                 getNote={p => feeProgramIds.has(p.id) ? 'fee set' : ''}
                 disabled={!typeId}
@@ -1777,7 +1778,7 @@ function FeeViewModal({ struct, onClose, onPDF }) {
         {/* Modal Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
           <div>
-            <h2 className="font-black text-gray-900 text-base">{struct.programs?.program_name}</h2>
+            <h2 className="font-black text-gray-900 text-base">{programLabel(struct.programs)}</h2>
             <p className="text-xs text-gray-400 mt-0.5">
               {struct.academic_sessions?.session_name || 'All Sessions'} &nbsp;•&nbsp; {sems} Semesters
             </p>

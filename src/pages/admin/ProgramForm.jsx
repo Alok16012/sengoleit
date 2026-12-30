@@ -75,27 +75,28 @@ export default function ProgramForm() {
   const rootId = form.phd_parent_id || id
   const group = isEdit && isPhd ? codes.filter(p => p.id !== id && (p.id === rootId || p.phd_parent_id === rootId)) : []
   const plain = t => String(t || '').trim().toLowerCase()
-  const schools = phdSchools.map(name => {
-    const dept = departments.find(d => plain(d.name) === plain(name))
-    const has = !!dept && (dept.id === form.department_id || group.some(p => p.department_id === dept.id))
-    return { name, id: dept?.id, has }
-  })
-  const free = schools.filter(s => s.id && !s.has)
-  const chosen = free.filter(s => ticked.has(s.id))
-  const tick = sid => setTicked(prev => { const n = new Set(prev); n.has(sid) ? n.delete(sid) : n.add(sid); return n })
+  const taken = new Set([form, ...group].map(p => plain(p.phd_school)))
+  const schools = phdSchools.map(name => ({ name, has: taken.has(plain(name)) }))
+  const free = schools.filter(s => !s.has).map(s => s.name)
+  const chosen = free.filter(name => ticked.has(name))
+  // A Ph.D. that has no school yet is itself the first one ticked.
+  const ownSchool = form.phd_school || chosen[0] || null
+  const tick = name => setTicked(prev => { const n = new Set(prev); n.has(name) ? n.delete(name) : n.add(name); return n })
 
   // After the program itself is saved: the same details for its other schools,
   // and a program for each school newly ticked. True when nothing went wrong.
   async function saveSchools(programId) {
-    if (!isPhd || (!chosen.length && !group.length)) return true
-    // Each school's next free Course Code, counting the ones just given out.
+    const more = chosen.filter(name => name !== ownSchool)
+    if (!isPhd || (!more.length && !group.length)) return true
+    // Each school's next free Course Code of the department, counting the ones
+    // just given out.
     const { data, error: codeErr } = await fetchCodes()
     if (codeErr) { alert('The program is saved, but its schools could not be added:\n\n' + codeErr.message); return false }
     const list = [...data]
-    const p_schools = chosen.map(s => {
-      const course_code = nextCourseCode(list, s.id)
-      list.push({ course_code, department_id: s.id })
-      return { department_id: s.id, course_code }
+    const p_schools = more.map(school => {
+      const course_code = nextCourseCode(list, form.department_id)
+      list.push({ course_code, department_id: form.department_id })
+      return { school, course_code }
     })
     const { error } = await supabase.rpc('phd_save_schools', { p_program: programId, p_schools })
     if (error) {
@@ -163,6 +164,7 @@ export default function ProgramForm() {
     if (!(await courseCodeFree())) { setLoading(false); return }
     const payload = { ...form }
     delete payload.id; delete payload.created_at; delete payload.updated_at
+    if (isPhd) payload.phd_school = ownSchool
     const nullFields = ['university_id', 'department_id', 'programme_type_id', 'mode_id', 'mode_of_study_id']
     nullFields.forEach(f => { if (!payload[f]) delete payload[f] })
     // Convert numeric fields, remove empty strings
@@ -201,7 +203,7 @@ export default function ProgramForm() {
               <option value="">Select University</option>
               {universities.map(u => <option key={u.id} value={u.id}>{u.university_name}</option>)}
             </Select>
-            <Select label="Department" value={form.department_id} onChange={handleDepartment} disabled={group.length > 0}>
+            <Select label="Department" value={form.department_id} onChange={handleDepartment}>
               <option value="">Select Department</option>
               {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
             </Select>
@@ -240,7 +242,7 @@ export default function ProgramForm() {
                   Schools offering this Ph.D. <span className="text-gray-400 font-medium">({schools.filter(s => s.has).length + chosen.length} of {schools.length})</span>
                 </label>
                 {free.length > 0 && (
-                  <button type="button" onClick={() => setTicked(chosen.length === free.length ? new Set() : new Set(free.map(s => s.id)))}
+                  <button type="button" onClick={() => setTicked(chosen.length === free.length ? new Set() : new Set(free))}
                     className="text-xs font-bold text-[#933d18] hover:underline">
                     {chosen.length === free.length ? 'Clear' : 'Select all'}
                   </button>
@@ -248,16 +250,16 @@ export default function ProgramForm() {
               </div>
               <div className="border border-gray-200 rounded-xl p-2 grid grid-cols-1 sm:grid-cols-2 gap-x-3 max-h-80 overflow-y-auto">
                 {schools.map(s => (
-                  <label key={s.name} title={!s.id ? 'Not in Master Setup → Departments' : s.has ? 'Already has this Ph.D.' : undefined}
-                    className={`flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-sm ${!s.id ? 'text-gray-400' : s.has ? 'text-gray-500' : 'text-gray-800 cursor-pointer hover:bg-gray-50'}`}>
-                    <input type="checkbox" className="accent-[#933d18] w-4 h-4 shrink-0" checked={s.has || ticked.has(s.id)}
-                      disabled={!s.id || s.has} onChange={() => tick(s.id)} />
+                  <label key={s.name} title={s.has ? 'Already has this Ph.D.' : undefined}
+                    className={`flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-sm ${s.has ? 'text-gray-500' : 'text-gray-800 cursor-pointer hover:bg-gray-50'}`}>
+                    <input type="checkbox" className="accent-[#933d18] w-4 h-4 shrink-0" checked={s.has || ticked.has(s.name)}
+                      disabled={s.has} onChange={() => tick(s.name)} />
                     <span>{s.name}</span>
                   </label>
                 ))}
               </div>
               <p className="text-[11px] text-gray-400 mt-1 ml-0.5">
-                Everything on this form is the same for all of them; only the Department, Course Code and fee are separate. A new school starts with this Ph.D.'s fee and centers. To take a school out, delete its row in the Programs list.
+                Everything on this form is the same for all of them; only the Course Code and fee are separate. A new school starts with this Ph.D.'s fee and centers. To take a school out, delete its row in the Programs list.
               </p>
             </div>
           )}

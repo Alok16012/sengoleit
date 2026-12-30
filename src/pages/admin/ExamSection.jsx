@@ -262,7 +262,7 @@ export default function ExamSection() {
     let { data: subjects, error } = await supabase.from('syllabus_subjects').select(FULL)
     if (error) ({ data: subjects } = await supabase.from('syllabus_subjects').select(MIN))
     const [pr, se] = await Promise.all([
-      supabase.from('programs').select('id, program_name, department_id, programme_type_id, departments(name)'),
+      supabase.from('programs').select('id, program_name, department_id, programme_type_id, phd_school'),
       supabase.from('academic_sessions').select('id, session_name'),
     ])
     const progById = Object.fromEntries((pr.data || []).map(p => [p.id, p]))

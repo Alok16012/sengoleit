@@ -318,7 +318,7 @@ export default function Students() {
       const [sc, ct, pr, se] = await Promise.all([
         supabase.from('centers').select('id, center_name, center_code').eq('center_type', 'super_center').order('center_name'),
         supabase.from('centers').select('id, center_name, center_code, super_center_id').eq('center_type', 'center').order('center_name'),
-        supabase.from('programs').select('id, program_name, departments(name)').order('program_name'),
+        supabase.from('programs').select('id, program_name, phd_school').order('program_name').order('phd_school'),
         supabase.from('academic_sessions').select('id, session_name').order('start_date', { ascending: true, nullsFirst: false }).order('session_name'),
       ])
       setSuperCenters(sc.data || [])

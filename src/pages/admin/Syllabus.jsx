@@ -187,8 +187,8 @@ export default function Syllabus() {
   async function loadAll() {
     setLoading(true)
     const [fs, pr, dp, pt, se, cc, sy] = await Promise.all([
-      fetchAllRows(() => supabase.from('fee_structures').select('id, total_semesters, program_id, session_id, programs(program_name, departments(name)), academic_sessions(session_name)').order('created_at', { ascending: false }).order('id')),
-      supabase.from('programs').select('id, program_name, department_id, programme_type_id, duration, semester_year, departments(name)'),
+      fetchAllRows(() => supabase.from('fee_structures').select('id, total_semesters, program_id, session_id, programs(program_name, phd_school), academic_sessions(session_name)').order('created_at', { ascending: false }).order('id')),
+      supabase.from('programs').select('id, program_name, department_id, programme_type_id, duration, semester_year, phd_school'),
       supabase.from('departments').select('id, name').order('name'),
       supabase.from('programme_types').select('id, programme_type_name').order('programme_type_name'),
       supabase.from('academic_sessions').select('id, session_name').or('status.eq.Active,status.is.null').order('start_date', { ascending: true, nullsFirst: false }).order('session_name'),
@@ -260,7 +260,7 @@ export default function Syllabus() {
     program_id: p.id,
     session_id: null,
     total_semesters: semByProgram[p.id] ?? calcSemesters(p),
-    programs: { program_name: p.program_name, departments: p.departments },
+    programs: { program_name: p.program_name, phd_school: p.phd_school },
     academic_sessions: null,
     __hasFee: structProgramIds.has(p.id),
   }))

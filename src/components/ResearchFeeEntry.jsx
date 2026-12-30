@@ -17,7 +17,7 @@ export default function ResearchFeeEntry({ sessions, minFee, canEdit }) {
   const [saving, setSaving] = useState(null)  // the programme being written
 
   useEffect(() => {
-    supabase.from('programs').select('id, program_name, departments(name), programme_types(programme_type_name)').order('program_name')
+    supabase.from('programs').select('id, program_name, phd_school, programme_types(programme_type_name)').order('program_name').order('phd_school')
       .then(({ data }) => setPrograms((data || []).filter(p => isPhdStudent({ programs: p }))))
     supabase.from('research_fees').select('id, program_id, session_id, fee').then(({ data, error }) => {
       setMissing(!!error)

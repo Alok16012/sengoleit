@@ -177,7 +177,7 @@ export default function CourseFeeView() {
         // no courses looked identical: an empty list and no way to tell.
         const { data: cc, error: ccErr } = await fetchAllRows(() => supabase
           .from('center_courses')
-          .select('fee_structures(id, program_id, session_id, valid_from, valid_to, programs(program_name, department_id, programme_type_id, semester_year))')
+          .select('fee_structures(id, program_id, session_id, valid_from, valid_to, programs(program_name, phd_school, department_id, programme_type_id, semester_year))')
           .eq('center_id', data.id).eq('status', 'approved')
           .order('id'))
         if (ccErr) {
@@ -214,6 +214,7 @@ export default function CourseFeeView() {
             session_id:        f.session_id,
             program_id:        f.program_id,
             program_name:      p.program_name,
+            phd_school:        p.phd_school,
             department_id:     p.department_id,
             programme_type_id: p.programme_type_id,
             semester_year:     p.semester_year,
@@ -250,7 +251,7 @@ export default function CourseFeeView() {
 
   // Reload program dropdown
   useEffect(() => {
-    let q = supabase.from('programs').select('id, program_name, departments(name)').order('program_name')
+    let q = supabase.from('programs').select('id, program_name, phd_school').order('program_name').order('phd_school')
     if (selDept) q = q.eq('department_id', selDept)
     if (selType) q = q.eq('programme_type_id', selType)
     const sy = modeSemYear(selMode)
@@ -358,7 +359,7 @@ export default function CourseFeeView() {
       const [{ data: itemList, error: itemErr }, { data: progList, error: progErr }, { data: sessList, error: sessErr }] =
         await Promise.all([
           supabase.from('fee_items').select('fee_structure_id, label, category, amount, sort_order').in('fee_structure_id', fsIds),
-          supabase.from('programs').select('id, program_name, duration, semester_year, department_id, programme_type_id, mode_id').in('id', progIds),
+          supabase.from('programs').select('id, program_name, phd_school, duration, semester_year, department_id, programme_type_id, mode_id').in('id', progIds),
           supabase.from('academic_sessions').select('id, session_name').in('id', sessIds),
         ])
 
@@ -401,7 +402,7 @@ export default function CourseFeeView() {
           department:    deptMap[prog.department_id]     || '—',
           progType:      typeMap[prog.programme_type_id] || '—',
           mode:          modeMap[prog.mode_id]           || '—',
-          programName:   prog.program_name               || '—',
+          programName:   programLabel(prog)              || '—',
           feeItems,
           totalSems,
           feeComponents: feeItems.length,
@@ -466,7 +467,7 @@ export default function CourseFeeView() {
     const tIds = new Set(rowsMatching('type').map(r => r.programme_type_id))
     const sys  = new Set(rowsMatching('mode').map(r => r.semester_year))
     const pSeen = new Map()
-    rowsMatching('prog').forEach(r => { if (r.program_id && !pSeen.has(r.program_id)) pSeen.set(r.program_id, programLabel(r, departments.find(d => d.id === r.department_id)?.name)) })
+    rowsMatching('prog').forEach(r => { if (r.program_id && !pSeen.has(r.program_id)) pSeen.set(r.program_id, programLabel(r)) })
 
     sessionOpts = sessions.filter(s => sIds.has(s.id)).map(s => ({ id: s.id, label: s.session_name }))
     deptOpts    = departments.filter(d => dIds.has(d.id)).map(d => ({ id: d.id, label: d.name }))
@@ -572,7 +573,7 @@ export default function CourseFeeView() {
                     department: departments.find(d => d.id === selDept)?.name,
                     progType:   progTypes.find(t   => t.id === selType)?.programme_type_name,
                     mode:       modes.find(m       => m.id === selMode)?.mode_name,
-                    program:    programs.find(p    => p.id === selProg)?.program_name,
+                    program:    programLabel(programs.find(p => p.id === selProg)),
                   })}
                   className="flex items-center gap-1.5 px-3 py-1.5 bg-[#933d18] text-white rounded-lg text-xs font-bold hover:bg-[#b05a30] active:scale-[0.98] transition-all"
                 >

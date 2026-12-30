@@ -15,7 +15,6 @@ import { resolveStudentDocUrls } from '../../utils/resolveStudentDocs'
 import { findFreeNumber, countIssued } from '../../utils/uniqueNumbers'
 import { isOfferable } from '../../utils/feeValidity'
 import { fetchAllRows } from '../../utils/fetchAllRows'
-import { programLabel } from '../../utils/programLabel'
 import { docUrls, signDocUrl, openDocUrl } from '../../utils/studentDocs'
 import { titleCaseInput } from '../../utils/titleCase'
 import { ENTRY_TYPES } from '../../utils/entryTypes'
@@ -674,7 +673,7 @@ export default function StudentForm({ viewOnly = false }) {
   useEffect(() => {
     Promise.all([
       supabase.from('universities').select('id, university_name').order('university_name'),
-      supabase.from('programs').select('id, program_name, course_code, department_id, programme_type_id, semester_year, duration, complete_duration, eligibility').order('program_name'),
+      supabase.from('programs').select('id, program_name, phd_school, course_code, department_id, programme_type_id, semester_year, duration, complete_duration, eligibility').order('program_name').order('phd_school'),
       supabase.from('departments').select('id, name').order('name'),
       supabase.from('centers').select('id, center_name, center_code').order('center_name'),
       // Oldest session first, by date: by name, January 2027 came before July 2025.
@@ -940,21 +939,20 @@ export default function StudentForm({ viewOnly = false }) {
 
   const sameText = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase()
   const isDoctorate = prog => (programmeTypes.find(t => t.id === prog?.programme_type_id)?.programme_type_name || '').toLowerCase().includes('doctorate')
-  // The Ph.D. list of Master Setup → Departments (name, subjects) for a department.
-  const schoolOf = deptId => {
-    const name = departments.find(d => d.id === deptId)?.name
-    return name ? phdDepts.find(d => sameText(d.name, name)) : undefined
-  }
+  // A Ph.D. program is for one school (programs.phd_school); its subjects are in
+  // Master Setup → Departments → Ph.D.
+  const schoolOf = prog => prog?.phd_school || departments.find(d => d.id === prog?.department_id)?.name || ''
+  const subjectsOf = prog => phdDepts.find(d => sameText(d.name, schoolOf(prog)))?.subjects || []
 
   const handleProgramChange = (e) => {
     const prog = programs.find(p => p.id === e.target.value)
     // Default the Semester/Year to the program's entry point (Sem 1, or Sem 3 for
     // a lateral program) — this is what appears on the admission form.
-    // Ph.D.: the school chosen in Department is also the Stream and the
+    // Ph.D.: the school of the program is also the Stream and the
     // "Department of" its letters print. Another course has neither.
     const phd = isDoctorate(prog)
-    const school = phd ? schoolOf(prog.department_id)?.name || departments.find(d => d.id === prog.department_id)?.name || '' : ''
-    const subjects = phd ? schoolOf(prog.department_id)?.subjects || [] : []
+    const school = schoolOf(prog)
+    const subjects = subjectsOf(prog)
     setForm(f => ({
       ...f,
       department_id: f.department_id || prog?.department_id || '',
@@ -1036,10 +1034,10 @@ export default function StudentForm({ viewOnly = false }) {
   // student's Specialization.
   const isPhd = isDoctorate(selectedProgram)
 
-  // Ph.D.: a subject of the chosen school, from the list in Master Setup; typed
+  // Ph.D.: a subject of the program's school, from the list in Master Setup; typed
   // in for a school that has none. What is already on the student stays on offer
   // even if the list no longer has it.
-  const phdSubjects = isPhd ? schoolOf(form.department_id)?.subjects || [] : []
+  const phdSubjects = isPhd ? subjectsOf(selectedProgram) : []
   const ownSubject = form.specialization && !phdSubjects.some(x => sameText(x, form.specialization)) ? [form.specialization] : []
   const subjectField = phdSubjects.length ? (
     <SearchSelect label="Subject *" placeholder="Select Subject"
@@ -1975,7 +1973,7 @@ export default function StudentForm({ viewOnly = false }) {
                   value={form.programme_id}
                   onChange={handleProgramChange}
                   disabled={isReadOnly || courseHeldByCoupon || isLocked('department_id')}
-                  options={filteredPrograms.map(p => ({ id: p.id, label: form.department_id ? p.program_name : programLabel(p, departments.find(d => d.id === p.department_id)?.name) }))}
+                  options={filteredPrograms.map(p => ({ id: p.id, label: p.phd_school ? `Ph.D. — ${p.phd_school}` : p.program_name }))}
                 />
                 {isPhd && subjectField}
               </div>

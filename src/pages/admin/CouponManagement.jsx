@@ -306,7 +306,7 @@ export default function CouponManagement() {
     if (ctrs.error) console.error('centers fetch failed:', ctrs.error)
     setCenters(ctrs.data || [])
 
-    const progs = await supabase.from('programs').select('id, program_name, departments(name)').order('program_name')
+    const progs = await supabase.from('programs').select('id, program_name, phd_school').order('program_name').order('phd_school')
     if (progs.error) console.error('programs fetch failed:', progs.error)
     setPrograms(progs.data || [])
     setLoading(false)

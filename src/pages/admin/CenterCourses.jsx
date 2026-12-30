@@ -111,7 +111,7 @@ export default function CenterCourses() {
     // All of them — past the 1000 a single select returns, or the courses with
     // the oldest fee structures cannot be allotted here at all.
     fetchAllRows(() => supabase.from('fee_structures')
-      .select('id, total_semesters, program_id, session_id, programs(program_name, departments(name)), academic_sessions(session_name), fee_items(label, category, amount)')
+      .select('id, total_semesters, program_id, session_id, programs(program_name, phd_school), academic_sessions(session_name), fee_items(label, category, amount)')
       .order('created_at', { ascending: false })
       .order('id'))
       .then(({ data }) => setStructs(data || []))
@@ -230,7 +230,7 @@ export default function CenterCourses() {
     if (fSessions.length && !fSessions.includes(s.session_id)) return false
     const q = search.toLowerCase()
     if (q && !(
-      (s.programs?.program_name || '').toLowerCase().includes(q) ||
+      programLabel(s.programs).toLowerCase().includes(q) ||
       (s.academic_sessions?.session_name || '').toLowerCase().includes(q)
     )) return false
     return true
@@ -243,7 +243,7 @@ export default function CenterCourses() {
   const groupByProgram = (rows) => Object.values(
     rows.reduce((acc, s) => {
       const key = s.program_id || s.id
-      if (!acc[key]) acc[key] = { key, program_id: s.program_id, program_name: s.programs?.program_name || '—', items: [] }
+      if (!acc[key]) acc[key] = { key, program_id: s.program_id, program_name: programLabel(s.programs) || '—', items: [] }
       acc[key].items.push(s)
       return acc
     }, {})
