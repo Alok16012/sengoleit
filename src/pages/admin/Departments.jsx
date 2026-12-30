@@ -7,7 +7,7 @@ import Button from '../../components/ui/Button'
 import Badge from '../../components/ui/Badge'
 import Modal from '../../components/ui/Modal'
 import Input, { Select } from '../../components/ui/Input'
-import { Plus, Edit, Trash2, Search } from 'lucide-react'
+import { Plus, Edit, Trash2, Search, X } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 
 const TABS = [
@@ -15,7 +15,12 @@ const TABS = [
   { key: 'departments', label: 'Departments', table: 'departments', nameField: 'name', addLabel: 'Add Department', hasUniversity: true },
   { key: 'study_modes', label: 'Mode', table: 'study_modes', nameField: 'mode_name', addLabel: 'Add Mode' },
   { key: 'modes_of_study', label: 'Mode of Study', table: 'modes_of_study', nameField: 'mode_name', addLabel: 'Add Mode of Study' },
+  // The Ph.D. departments, each with its subjects — what the Ph.D. entry form
+  // offers in "Department of" and "Specialization" (add_phd_departments.sql).
+  { key: 'phd', label: 'Ph.D.', table: 'phd_departments', nameField: 'name', addLabel: 'Add Department', one: 'Ph.D. Department', many: 'Ph.D. departments', hasSubjects: true },
 ]
+const oneOf = t => t.one || t.label.slice(0, -1)
+const manyOf = t => t.many || t.label.toLowerCase()
 
 export default function Departments() {
   const { may } = useAuth()
@@ -25,7 +30,7 @@ export default function Departments() {
   const [loading, setLoading] = useState(true)
   const [modal, setModal] = useState(false)
   const [editing, setEditing] = useState(null)
-  const [form, setForm] = useState({ name: '', status: 'Active', university_id: '' })
+  const [form, setForm] = useState({ name: '', status: 'Active', university_id: '', subjects: [''] })
   const [saving, setSaving] = useState(false)
   const [search, setSearch] = useState('')
 
@@ -54,7 +59,7 @@ export default function Departments() {
 
   function openAdd() {
     setEditing(null)
-    setForm({ name: '', status: 'Active', university_id: '' })
+    setForm({ name: '', status: 'Active', university_id: '', subjects: [''] })
     setModal(true)
   }
 
@@ -64,34 +69,53 @@ export default function Departments() {
       name: row[currentTab.nameField] || '',
       status: row.status || 'Active',
       university_id: row.university_id || '',
+      subjects: row.subjects?.length ? [...row.subjects] : [''],
     })
     setModal(true)
   }
 
   async function handleSave() {
+    const name = form.name.trim()
+    if (!name) return alert(`${oneOf(currentTab)} name is required.`)
+    const payload = { [currentTab.nameField]: name, status: form.status }
+    if (currentTab.hasSubjects) {
+      // Empty boxes and a subject typed twice are left out.
+      const seen = new Set()
+      payload.subjects = form.subjects.map(x => x.trim().replace(/\s+/g, ' ')).filter(x => {
+        const k = x.toLowerCase()
+        return x && !seen.has(k) && seen.add(k)
+      })
+    }
     setSaving(true)
-    const payload = { [currentTab.nameField]: form.name, status: form.status }
     if (currentTab.hasUniversity && form.university_id) payload.university_id = form.university_id
-    if (editing) await supabase.from(currentTab.table).update(payload).eq('id', editing)
-    else await supabase.from(currentTab.table).insert(payload)
-    setModal(false); setSaving(false); fetchAll()
+    const { error } = editing
+      ? await supabase.from(currentTab.table).update(payload).eq('id', editing)
+      : await supabase.from(currentTab.table).insert(payload)
+    setSaving(false)
+    if (error) return alert(error.code === '23505' ? `“${name}” is already in the list.` : 'Not saved: ' + error.message)
+    setModal(false); fetchAll()
   }
 
   async function handleDelete(id) {
-    if (!confirm(`Delete this ${currentTab.label.slice(0, -1)}?`)) return
-    await supabase.from(currentTab.table).delete().eq('id', id)
+    if (!confirm(`Delete this ${oneOf(currentTab)}?`)) return
+    const { error } = await supabase.from(currentTab.table).delete().eq('id', id)
+    if (error) alert('Not deleted: ' + error.message)
     fetchAll()
   }
 
+  const setSubject = (i, v) => setForm(f => ({ ...f, subjects: f.subjects.map((x, n) => (n === i ? v : x)) }))
+  const addSubject = () => setForm(f => ({ ...f, subjects: [...f.subjects, ''] }))
+  const dropSubject = i => setForm(f => ({ ...f, subjects: f.subjects.length > 1 ? f.subjects.filter((_, n) => n !== i) : [''] }))
+
   const allRows = data[tab] || []
   const q = search.trim().toLowerCase()
-  const rows = allRows.filter(row => !q || `${row[currentTab.nameField] || ''} ${row.universities?.university_name || ''} ${row.status || ''}`.toLowerCase().includes(q))
+  const rows = allRows.filter(row => !q || `${row[currentTab.nameField] || ''} ${row.universities?.university_name || ''} ${(row.subjects || []).join(' ')} ${row.status || ''}`.toLowerCase().includes(q))
 
   return (
     <div className="p-6">
       <PageHeader
         title="Departments & Configuration"
-        subtitle={`${allRows.length} ${currentTab?.label?.toLowerCase()}`}
+        subtitle={`${allRows.length} ${manyOf(currentTab)}`}
         action={may('departments.manage') ? { label: <><Plus size={16} /> {currentTab?.addLabel}</>, onClick: openAdd } : undefined}
       />
 
@@ -116,19 +140,20 @@ export default function Departments() {
           <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
             className="w-full pl-9 pr-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-[#933d18] focus:ring-2 focus:ring-[#933d18]/15 bg-white"
-            placeholder={`Search ${currentTab?.label?.toLowerCase()}...`}
+            placeholder={`Search ${manyOf(currentTab)}...`}
             value={search}
             onChange={e => setSearch(e.target.value)}
           />
         </div>
         {/* The column set follows the tab: only Departments carry a university. */}
-        <ExportButtons className="ml-auto" title={currentTab?.label || 'List'} rows={rows}
-          filename={`${(currentTab?.label || 'list').toLowerCase().replace(/\W+/g, '-')}${search ? '_' + search.replace(/\W+/g, '-') : ''}`}
+        <ExportButtons className="ml-auto" title={currentTab.one ? 'Ph.D. Departments' : currentTab?.label || 'List'} rows={rows}
+          filename={`${(currentTab?.one ? 'phd departments' : currentTab?.label || 'list').toLowerCase().replace(/\W+/g, '-')}${search ? '_' + search.replace(/\W+/g, '-') : ''}`}
           meta={search ? [`Search: ${search}`] : []}
           columns={[
             { header: 'Name', value: r => r[currentTab.nameField] || '' },
             ...(currentTab?.hasUniversity
               ? [{ header: 'University', value: r => r.universities?.university_name || '' }] : []),
+            ...(currentTab?.hasSubjects ? [{ header: 'Subjects', value: r => (r.subjects || []).join(', ') }] : []),
             { header: 'Status', value: r => r.status || 'Active' },
           ]} />
       </div>
@@ -142,6 +167,7 @@ export default function Departments() {
               <Th>#</Th>
               <Th>Name</Th>
               {currentTab?.hasUniversity && <Th>University</Th>}
+              {currentTab?.hasSubjects && <Th>Subjects</Th>}
               <Th>Status</Th>
               <Th>Actions</Th>
             </tr>
@@ -154,6 +180,15 @@ export default function Departments() {
                 <Td className="text-gray-400 text-xs w-10">{i + 1}</Td>
                 <Td><p className="font-semibold text-gray-900">{row[currentTab.nameField]}</p></Td>
                 {currentTab?.hasUniversity && <Td className="text-gray-500 text-xs">{row.universities?.university_name || '—'}</Td>}
+                {currentTab?.hasSubjects && (
+                  <Td>
+                    {row.subjects?.length ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {row.subjects.map(x => <span key={x} className="text-xs font-medium text-gray-700 bg-gray-100 px-2 py-1 rounded-lg">{x}</span>)}
+                      </div>
+                    ) : <span className="text-xs text-gray-400">No subjects yet</span>}
+                  </Td>
+                )}
                 <Td><Badge status={row.status?.toLowerCase()}>{row.status || 'Active'}</Badge></Td>
                 <Td>
                   {may('departments.manage') && (
@@ -169,10 +204,10 @@ export default function Departments() {
         </Table>
       )}
 
-      <Modal isOpen={modal} onClose={() => setModal(false)} title={editing ? `Edit ${currentTab?.label.slice(0, -1)}` : currentTab?.addLabel}>
+      <Modal isOpen={modal} onClose={() => setModal(false)} title={editing ? `Edit ${oneOf(currentTab)}` : currentTab.one ? `Add ${currentTab.one}` : currentTab?.addLabel}>
         <div className="space-y-4">
           <Input
-            label={`${currentTab?.label.slice(0, -1)} Name *`}
+            label={currentTab.one ? 'Department Name *' : `${oneOf(currentTab)} Name *`}
             value={form.name}
             onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
             required
@@ -182,6 +217,27 @@ export default function Departments() {
               <option value="">Select University</option>
               {universities.map(u => <option key={u.id} value={u.id}>{u.university_name}</option>)}
             </Select>
+          )}
+          {currentTab?.hasSubjects && (
+            <div className="flex flex-col gap-2">
+              <p className="text-xs font-semibold text-gray-600 ml-0.5">Subjects</p>
+              <div className="flex flex-col gap-2 max-h-64 overflow-y-auto p-0.5">
+                {form.subjects.map((x, i) => (
+                  <div key={i} className="flex items-center gap-2">
+                    <div className="flex-1">
+                      <Input aria-label={`Subject ${i + 1}`} placeholder={`Subject ${i + 1}`} value={x} autoFocus={i > 0 && i === form.subjects.length - 1 && !x}
+                        onChange={e => setSubject(i, e.target.value)}
+                        onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); if (x.trim()) addSubject() } }} />
+                    </div>
+                    <button type="button" onClick={() => dropSubject(i)} title="Remove this subject" aria-label={`Remove subject ${i + 1}`}
+                      className="p-2 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50"><X size={14} /></button>
+                  </div>
+                ))}
+              </div>
+              <button type="button" onClick={addSubject} className="inline-flex items-center gap-1 w-fit text-xs font-semibold text-[#933d18] bg-[#933d18]/8 hover:bg-[#933d18]/15 px-2.5 py-1.5 rounded-lg">
+                <Plus size={12} /> Add Subject
+              </button>
+            </div>
           )}
           <Select label="Status" value={form.status} onChange={e => setForm(f => ({ ...f, status: e.target.value }))}>
             <option value="Active">Active</option>

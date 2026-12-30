@@ -596,6 +596,7 @@ export default function StudentForm({ viewOnly = false }) {
   const [universities, setUniversities] = useState([])
   const [programs, setPrograms] = useState([])
   const [programmeTypes, setProgrammeTypes] = useState([])
+  const [phdDepts, setPhdDepts] = useState([])   // Master Setup → Departments → Ph.D.
   const [departments, setDepartments] = useState([])
   const [centers, setCenters] = useState([])
   // What the logged-in CENTRE may admit under — { entry_types, adm_sessions },
@@ -700,6 +701,9 @@ export default function StudentForm({ viewOnly = false }) {
       // has no explicit required_education_level set. Loaded resiliently.
       supabase.from('programme_types').select('id, programme_type_name')
         .then(({ data }) => setProgrammeTypes(data || []))
+      // Empty (or the table not there yet) = the Ph.D. boxes are typed in.
+      supabase.from('phd_departments').select('name, subjects').eq('status', 'Active').order('name')
+        .then(({ data }) => setPhdDepts(data || []))
       // Merge in required_education_level separately so a missing column (migration
       // not yet run) never breaks the program list. Silently skipped on error.
       supabase.from('programs').select('id, required_education_level').then(({ data, error }) => {
@@ -1011,6 +1015,44 @@ export default function StudentForm({ viewOnly = false }) {
   // admission form; nothing else uses it.
   const isPhd = (programmeTypes.find(t => t.id === selectedProgram?.programme_type_id)?.programme_type_name || '')
     .toLowerCase().includes('doctorate')
+
+  // Ph.D.: the department, then a subject of that department, from the list in
+  // Master Setup. Typed in where the list has nothing to offer. What is already
+  // on the student stays on offer even if the list no longer has it.
+  const sameText = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase()
+  const withOwn = (names, own) => (own && !names.some(n => sameText(n, own)) ? [own, ...names] : names).map(n => ({ id: n, label: n }))
+  const listed = (names, own) => names.find(n => sameText(n, own)) || own || ''
+  const phdSubjects = isPhd ? phdDepts.find(d => sameText(d.name, form.department_of))?.subjects || [] : []
+  const pickPhdDept = e => {
+    const name = e.target.value
+    const subjects = phdDepts.find(d => d.name === name)?.subjects || []
+    setForm(f => ({
+      ...f, department_of: name,
+      // A subject of another department does not carry over.
+      specialization: !subjects.length || isLocked('specialization') || subjects.some(x => sameText(x, f.specialization)) ? f.specialization : '',
+    }))
+  }
+  const departmentOfField = phdDepts.length ? (
+    <SearchSelect label="Department of" placeholder="Select Department"
+      value={listed(phdDepts.map(d => d.name), form.department_of)} onChange={pickPhdDept}
+      disabled={isReadOnly || isLocked('department_of')}
+      options={withOwn(phdDepts.map(d => d.name), form.department_of)} />
+  ) : (
+    <Input label="Department of" placeholder="e.g. Management, Zoology, Sanskrit"
+      value={form.department_of} onChange={set('department_of')}
+      readOnly={isReadOnly || isLocked('department_of')} />
+  )
+  const specializationField = phdSubjects.length ? (
+    <SearchSelect label="Specialization *" placeholder="Select Subject"
+      value={listed(phdSubjects, form.specialization)} onChange={set('specialization')}
+      disabled={isReadOnly || isLocked('specialization')}
+      options={withOwn(phdSubjects, form.specialization)} />
+  ) : (
+    <Input label={isPhd ? 'Specialization *' : 'Specialization'}
+      placeholder="e.g. Mathematics, Physical Science, Machine Learning"
+      value={form.specialization} onChange={set('specialization')}
+      readOnly={isReadOnly || isLocked('specialization')} />
+  )
 
   // Which prior education levels MUST be filled:
   //   1 = 10th, 2 = +12th, 3 = +UG, 4 = +PG, 5 = +MPhil. 0 = no requirement.
@@ -1985,21 +2027,14 @@ export default function StudentForm({ viewOnly = false }) {
                     value={form.stream} onChange={set('stream')}
                     readOnly={isReadOnly || isLocked('stream')} />
                 )}
-                <Input label={isPhd ? 'Specialization *' : 'Specialization'}
-                  placeholder="e.g. Mathematics, Physical Science, Machine Learning"
-                  value={form.specialization} onChange={set('specialization')}
-                  readOnly={isReadOnly || isLocked('specialization')} />
+                {isPhd ? departmentOfField : specializationField}
               </div>
               {/* Only the Application Number is issued at the admission step.
                   Enrollment No (and Registration No) are assigned later by the
                   Account Dept after account verification, so they are not shown
                   on the admission form. */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {isPhd && (
-                  <Input label="Department of" placeholder="e.g. Management, Zoology, Sanskrit"
-                    value={form.department_of} onChange={set('department_of')}
-                    readOnly={isReadOnly || isLocked('department_of')} />
-                )}
+                {isPhd && specializationField}
                 <Input
                   label="Application Number"
                   placeholder={isAdmin ? '' : '—'}
