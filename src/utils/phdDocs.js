@@ -287,7 +287,11 @@ const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const has = v => String(v ?? '').trim() !== ''
 const rule = (w = 150) => `<span style="display:inline-block;min-width:${w}px;border-bottom:1px solid #000;">&nbsp;</span>`
 
+// "the Department of {Department}" reads "the School of Science" for a name
+// that already says what it is.
+const NAMED_WHOLE = /^(school|department|faculty|institute|cent(re|er))\b/i
 function inline(text, s, o) {
+  if (NAMED_WHOLE.test(String(FACTS.Department(s) || '').trim())) text = text.replace(/\bDepartment of (\*\*)?\{\s*Department\s*\}/gi, '$1{Department}')
   return text.split(/(\{[^{}\n]+\})/).map(part => {
     const f = part.match(/^\{(.+)\}$/)?.[1].trim()
     if (f && FACTS[f]) return has(FACTS[f](s)) ? esc(FACTS[f](s)) : '—'
