@@ -24,6 +24,7 @@ import { formatDate } from '../../utils/formatDate'
 import SemesterResultModal from '../../components/SemesterResultModal'
 import ResultConditions from '../../components/ResultConditions'
 import { useAuth } from '../../context/AuthContext'
+import { programLabel } from '../../utils/programLabel'
 
 function ResultModal({ isOpen, onClose, student, onSaved }) {
   const [status, setStatus] = useState('Pending')
@@ -261,7 +262,7 @@ export default function ExamSection() {
     let { data: subjects, error } = await supabase.from('syllabus_subjects').select(FULL)
     if (error) ({ data: subjects } = await supabase.from('syllabus_subjects').select(MIN))
     const [pr, se] = await Promise.all([
-      supabase.from('programs').select('id, program_name, department_id, programme_type_id'),
+      supabase.from('programs').select('id, program_name, department_id, programme_type_id, departments(name)'),
       supabase.from('academic_sessions').select('id, session_name'),
     ])
     const progById = Object.fromEntries((pr.data || []).map(p => [p.id, p]))
@@ -277,7 +278,7 @@ export default function ExamSection() {
           session_id: r.session_id || null,
           department_id: p.department_id || null,
           programme_type_id: p.programme_type_id || null,
-          programName: p.program_name || '—',
+          programName: programLabel(p) || '—',
           sessionName: r.session_id ? (sessName[r.session_id] || '—') : 'All Sessions',
           subjects: [],
         })

@@ -4,6 +4,7 @@ import { Table, Thead, Tbody, Th, Td, Tr } from '../../components/ui/Table'
 import PageHeader from '../../components/ui/PageHeader'
 import Button from '../../components/ui/Button'
 import { SearchableSelect } from '../../components/ui/SearchSelect'
+import { programLabel } from '../../utils/programLabel'
 import { Search, X, Plus, Pencil, Save, ArrowLeft, Award, Layers, Eye, Download } from 'lucide-react'
 import { paperKeyOf } from '../../utils/fetchSyllabus'
 import { generateSchemePDF, generateFullSchemePDF, generateAllSchemesPDF } from '../../utils/generateSyllabusPDF'
@@ -73,7 +74,7 @@ export default function Schemes() {
   // nothing to set before the fetch.
   async function loadAll() {
     const [pr, dp, pt, sy] = await Promise.all([
-      supabase.from('programs').select('id, program_name, department_id, programme_type_id, duration, semester_year'),
+      supabase.from('programs').select('id, program_name, department_id, programme_type_id, duration, semester_year, departments(name)'),
       supabase.from('departments').select('id, name').order('name'),
       supabase.from('programme_types').select('id, programme_type_name').order('programme_type_name'),
       fetchAllRows(() => supabase.from('syllabus_subjects').select('program_id').order('id')),
@@ -444,7 +445,7 @@ export default function Schemes() {
                 <Td className="text-gray-400 text-xs w-10">{i + 1}</Td>
                 <Td>
                   <div className="flex items-center gap-2">
-                    <p className="font-semibold text-gray-900">{p.program_name}</p>
+                    <p className="font-semibold text-gray-900">{programLabel(p)}</p>
                     {!isDone(p) && (
                       <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-700">Pending</span>
                     )}

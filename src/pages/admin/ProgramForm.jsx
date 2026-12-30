@@ -7,11 +7,12 @@ import Button from '../../components/ui/Button'
 import FormSection from '../../components/ui/FormSection'
 import { fetchAllRows } from '../../utils/fetchAllRows'
 import { nextCourseCode, sameCode } from '../../utils/courseCode'
+import { isPhdProgram } from '../../utils/generateStudentCards'
 import { BookOpen, Settings, IndianRupee, FileText } from 'lucide-react'
 
 // Every program's code — what "not used yet" is measured against.
 const fetchCodes = () => fetchAllRows(() => supabase.from('programs')
-  .select('id, program_name, course_code, department_id').order('id'))
+  .select('*').order('id'))
 
 // The Enrollment Code goes into every enrollment number (EN26MASSC0001).
 const ENROLL_MAX = 5
@@ -40,6 +41,10 @@ export default function ProgramForm() {
   const [codes, setCodes] = useState([])
   const [savedCode, setSavedCode] = useState('')
   const [savedEnroll, setSavedEnroll] = useState('')
+  // Ph.D.: the schools of Departments → Ph.D., and the ones ticked here to be
+  // given this Ph.D. too (add_phd_schools.sql).
+  const [phdSchools, setPhdSchools] = useState([])
+  const [ticked, setTicked] = useState(new Set())
   const isEdit = Boolean(id)
 
   useEffect(() => {
@@ -61,7 +66,45 @@ export default function ProgramForm() {
         .then(({ data }) => { if (data) { setForm(prev => ({ ...prev, ...data })); setSavedCode(data.course_code || ''); setSavedEnroll(data.enrollment_code || '') } })
     }
     fetchCodes().then(({ data }) => setCodes(data || []))
+    supabase.from('phd_departments').select('name').eq('status', 'Active').order('name')
+      .then(({ data }) => setPhdSchools((data || []).map(d => d.name)))
   }, [id])
+
+  // This Ph.D. in the other schools: same program, a row for each.
+  const isPhd = isPhdProgram(form.program_name)
+  const rootId = form.phd_parent_id || id
+  const group = isEdit && isPhd ? codes.filter(p => p.id !== id && (p.id === rootId || p.phd_parent_id === rootId)) : []
+  const plain = t => String(t || '').trim().toLowerCase()
+  const schools = phdSchools.map(name => {
+    const dept = departments.find(d => plain(d.name) === plain(name))
+    const has = !!dept && (dept.id === form.department_id || group.some(p => p.department_id === dept.id))
+    return { name, id: dept?.id, has }
+  })
+  const free = schools.filter(s => s.id && !s.has)
+  const chosen = free.filter(s => ticked.has(s.id))
+  const tick = sid => setTicked(prev => { const n = new Set(prev); n.has(sid) ? n.delete(sid) : n.add(sid); return n })
+
+  // After the program itself is saved: the same details for its other schools,
+  // and a program for each school newly ticked. True when nothing went wrong.
+  async function saveSchools(programId) {
+    if (!isPhd || (!chosen.length && !group.length)) return true
+    // Each school's next free Course Code, counting the ones just given out.
+    const { data, error: codeErr } = await fetchCodes()
+    if (codeErr) { alert('The program is saved, but its schools could not be added:\n\n' + codeErr.message); return false }
+    const list = [...data]
+    const p_schools = chosen.map(s => {
+      const course_code = nextCourseCode(list, s.id)
+      list.push({ course_code, department_id: s.id })
+      return { department_id: s.id, course_code }
+    })
+    const { error } = await supabase.rpc('phd_save_schools', { p_program: programId, p_schools })
+    if (error) {
+      alert('The program is saved, but its schools were not:\n\n' + (/phd_save_schools/.test(error.message)
+        ? 'Run add_phd_schools.sql in Supabase → SQL Editor first.' : error.message))
+      return false
+    }
+    return true
+  }
 
   const set = (key) => (e) => setForm(f => ({ ...f, [key]: e.target.value }))
 
@@ -96,6 +139,10 @@ export default function ProgramForm() {
   }
 
   function validate() {
+    if (isPhd && chosen.length && !form.department_id) {
+      alert('Choose the Department first.')
+      return false
+    }
     // A longer code saved before this limit is left alone until it is changed.
     const enroll = (form.enrollment_code || '').trim()
     if (enroll.length > ENROLL_MAX && enroll !== savedEnroll.trim()) {
@@ -125,18 +172,20 @@ export default function ProgramForm() {
     payload.required_education_level = form.required_education_level ? Number(form.required_education_level) : null
     Object.keys(payload).forEach(k => { if (payload[k] === '') delete payload[k] })
     const save = (p) => isEdit
-      ? supabase.from('programs').update(p).eq('id', id)
-      : supabase.from('programs').insert(p)
-    let { error: err } = await save(payload)
+      ? supabase.from('programs').update(p).eq('id', id).select('id')
+      : supabase.from('programs').insert(p).select('id')
+    let { data: saved, error: err } = await save(payload)
     // If the required_education_level column hasn't been added yet, retry the
     // save without it so program editing isn't blocked (run the migration to
     // enable the eligibility feature).
     if (err && /required_education_level/.test(err.message || '')) {
       const { required_education_level, ...rest } = payload
-      ;({ error: err } = await save(rest))
+      ;({ data: saved, error: err } = await save(rest))
       if (!err) alert('Program saved, but the "Required Education" setting was NOT stored — the required_education_level column is missing. Run add_program_required_education.sql in Supabase to enable it.')
     }
     if (err) { alert('Error: ' + err.message); setLoading(false); return }
+    const savedId = id || saved?.[0]?.id
+    if (savedId && !(await saveSchools(savedId)) && isEdit) { setLoading(false); return }
     navigate('/admin/programs')
   }
 
@@ -152,7 +201,7 @@ export default function ProgramForm() {
               <option value="">Select University</option>
               {universities.map(u => <option key={u.id} value={u.id}>{u.university_name}</option>)}
             </Select>
-            <Select label="Department" value={form.department_id} onChange={handleDepartment}>
+            <Select label="Department" value={form.department_id} onChange={handleDepartment} disabled={group.length > 0}>
               <option value="">Select Department</option>
               {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
             </Select>
@@ -184,6 +233,34 @@ export default function ProgramForm() {
             <Input label="Program Name *" placeholder="E.g. B.Tech in Computer Science" value={form.program_name} onChange={set('program_name')} required />
             <Input label="Short Name" placeholder="E.g. B.Tech" value={form.short_name} onChange={set('short_name')} />
           </div>
+          {isPhd && phdSchools.length > 0 && (
+            <div>
+              <div className="flex items-center justify-between gap-3 mb-1">
+                <label className="text-xs font-semibold text-gray-600 ml-0.5">
+                  Schools offering this Ph.D. <span className="text-gray-400 font-medium">({schools.filter(s => s.has).length + chosen.length} of {schools.length})</span>
+                </label>
+                {free.length > 0 && (
+                  <button type="button" onClick={() => setTicked(chosen.length === free.length ? new Set() : new Set(free.map(s => s.id)))}
+                    className="text-xs font-bold text-[#933d18] hover:underline">
+                    {chosen.length === free.length ? 'Clear' : 'Select all'}
+                  </button>
+                )}
+              </div>
+              <div className="border border-gray-200 rounded-xl p-2 grid grid-cols-1 sm:grid-cols-2 gap-x-3 max-h-80 overflow-y-auto">
+                {schools.map(s => (
+                  <label key={s.name} title={!s.id ? 'Not in Master Setup → Departments' : s.has ? 'Already has this Ph.D.' : undefined}
+                    className={`flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-sm ${!s.id ? 'text-gray-400' : s.has ? 'text-gray-500' : 'text-gray-800 cursor-pointer hover:bg-gray-50'}`}>
+                    <input type="checkbox" className="accent-[#933d18] w-4 h-4 shrink-0" checked={s.has || ticked.has(s.id)}
+                      disabled={!s.id || s.has} onChange={() => tick(s.id)} />
+                    <span>{s.name}</span>
+                  </label>
+                ))}
+              </div>
+              <p className="text-[11px] text-gray-400 mt-1 ml-0.5">
+                Everything on this form is the same for all of them; only the Department, Course Code and fee are separate. A new school starts with this Ph.D.'s fee and centers. To take a school out, delete its row in the Programs list.
+              </p>
+            </div>
+          )}
           <div className="grid grid-cols-3 gap-4">
             <Input label="Course Code" placeholder="E.g. SET101" value={form.course_code} onChange={set('course_code')}
               hint={isEdit ? undefined : autoCode && form.course_code === autoCode

@@ -6,6 +6,7 @@ import { Plus, Trash2, Save, ScrollText, Search, X, ChevronLeft, ChevronRight, B
 import { generateSyllabusPDF, generateAllSyllabusPDF } from '../../utils/generateSyllabusPDF'
 import { useAuth } from '../../context/AuthContext'
 import { fetchAllRows } from '../../utils/fetchAllRows'
+import { programLabel } from '../../utils/programLabel'
 
 let _k = 0
 const uid = () => ++_k
@@ -186,8 +187,8 @@ export default function Syllabus() {
   async function loadAll() {
     setLoading(true)
     const [fs, pr, dp, pt, se, cc, sy] = await Promise.all([
-      supabase.from('fee_structures').select('id, total_semesters, program_id, session_id, programs(program_name), academic_sessions(session_name)').order('created_at', { ascending: false }),
-      supabase.from('programs').select('id, program_name, department_id, programme_type_id, duration, semester_year'),
+      fetchAllRows(() => supabase.from('fee_structures').select('id, total_semesters, program_id, session_id, programs(program_name, departments(name)), academic_sessions(session_name)').order('created_at', { ascending: false }).order('id')),
+      supabase.from('programs').select('id, program_name, department_id, programme_type_id, duration, semester_year, departments(name)'),
       supabase.from('departments').select('id, name').order('name'),
       supabase.from('programme_types').select('id, programme_type_name').order('programme_type_name'),
       supabase.from('academic_sessions').select('id, session_name').or('status.eq.Active,status.is.null').order('start_date', { ascending: true, nullsFirst: false }).order('session_name'),
@@ -259,7 +260,7 @@ export default function Syllabus() {
     program_id: p.id,
     session_id: null,
     total_semesters: semByProgram[p.id] ?? calcSemesters(p),
-    programs: { program_name: p.program_name },
+    programs: { program_name: p.program_name, departments: p.departments },
     academic_sessions: null,
     __hasFee: structProgramIds.has(p.id),
   }))
@@ -641,7 +642,7 @@ export default function Syllabus() {
                     <button key={s.id} onClick={() => { setPicker(false); openCourse(s) }}
                       className="w-full flex items-center justify-between gap-3 text-left px-3 py-2.5 rounded-xl hover:bg-gray-50 transition-colors">
                       <div className="min-w-0">
-                        <p className="font-semibold text-gray-900 text-sm truncate">{s.programs?.program_name || '—'}</p>
+                        <p className="font-semibold text-gray-900 text-sm truncate">{programLabel(s.programs) || '—'}</p>
                         <p className="text-xs text-gray-400">{s.academic_sessions?.session_name || 'All Sessions'} · {s.total_semesters} Sem</p>
                       </div>
                       <span className={`shrink-0 text-xs font-semibold px-2.5 py-1 rounded-full ${cnt > 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-500'}`}>

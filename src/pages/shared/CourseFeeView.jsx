@@ -8,6 +8,7 @@ import { generateCourseFeeListPDF } from '../../utils/generateCourseFeeListPDF'
 import { isOfferable } from '../../utils/feeValidity'
 import { fetchAllRows } from '../../utils/fetchAllRows'
 import { isCharged } from '../../utils/feeItems'
+import { programLabel } from '../../utils/programLabel'
 
 // ── Searchable single-select dropdown ──────────────────────────────────────
 function SearchableSelect({ options, value, onChange, placeholder = 'All', label }) {
@@ -249,7 +250,7 @@ export default function CourseFeeView() {
 
   // Reload program dropdown
   useEffect(() => {
-    let q = supabase.from('programs').select('id, program_name').order('program_name')
+    let q = supabase.from('programs').select('id, program_name, departments(name)').order('program_name')
     if (selDept) q = q.eq('department_id', selDept)
     if (selType) q = q.eq('programme_type_id', selType)
     const sy = modeSemYear(selMode)
@@ -465,7 +466,7 @@ export default function CourseFeeView() {
     const tIds = new Set(rowsMatching('type').map(r => r.programme_type_id))
     const sys  = new Set(rowsMatching('mode').map(r => r.semester_year))
     const pSeen = new Map()
-    rowsMatching('prog').forEach(r => { if (r.program_id && !pSeen.has(r.program_id)) pSeen.set(r.program_id, r.program_name) })
+    rowsMatching('prog').forEach(r => { if (r.program_id && !pSeen.has(r.program_id)) pSeen.set(r.program_id, programLabel(r, departments.find(d => d.id === r.department_id)?.name)) })
 
     sessionOpts = sessions.filter(s => sIds.has(s.id)).map(s => ({ id: s.id, label: s.session_name }))
     deptOpts    = departments.filter(d => dIds.has(d.id)).map(d => ({ id: d.id, label: d.name }))
@@ -479,7 +480,7 @@ export default function CourseFeeView() {
     deptOpts    = departments.map(d => ({ id: d.id, label: d.name }))
     typeOpts    = progTypes.map(t  => ({ id: t.id, label: t.programme_type_name }))
     modeOpts    = modes.map(m      => ({ id: m.id, label: m.mode_name }))
-    programOpts = programs.map(p   => ({ id: p.id, label: p.program_name }))
+    programOpts = programs.map(p   => ({ id: p.id, label: programLabel(p) }))
   }
 
   // A required dropdown with no options is a dead end: Search can never be

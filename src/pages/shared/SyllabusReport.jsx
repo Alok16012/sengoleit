@@ -5,6 +5,7 @@ import { SearchableSelect } from '../../components/ui/SearchSelect'
 import { BookMarked, ChevronDown, Download, FileText } from 'lucide-react'
 import { formatDate } from '../../utils/formatDate'
 import { fetchAllRows } from '../../utils/fetchAllRows'
+import { programLabel } from '../../utils/programLabel'
 
 const semName = r => (r.semester ? `Semester ${r.semester}` : 'Course')
 
@@ -29,7 +30,7 @@ export default function SyllabusReport() {
     supabase.from('academic_sessions').select('id, session_name, status').order('start_date', { ascending: true, nullsFirst: false }).order('session_name')
       .then(({ data }) => setSessions((data || []).filter(s => (s.status || 'Active').toLowerCase() !== 'inactive')))
     Promise.all([
-      fetchAllRows(() => supabase.from('programs').select('id, program_name, complete_duration').order('program_name').order('id')),
+      fetchAllRows(() => supabase.from('programs').select('id, program_name, complete_duration, departments(name)').order('program_name').order('id')),
       fetchAllRows(() => supabase.from('syllabus_subjects').select('program_id, session_id').order('id')),
       fetchAllRows(() => supabase.from('course_syllabus_pdfs').select('program_id, session_id').order('id')),
     ]).then(([p, subs, pdfs]) => {
@@ -45,8 +46,8 @@ export default function SyllabusReport() {
   // Two courses can share a name (a 1-year and a 2-year Diploma in Hotel
   // Management) — those carry their duration so they can be told apart.
   const options = listed.map(p => {
-    const twin = listed.some(o => o.id !== p.id && o.program_name === p.program_name)
-    return { id: p.id, label: twin && p.complete_duration ? `${p.program_name} (${p.complete_duration})` : p.program_name }
+    const twin = listed.some(o => o.id !== p.id && programLabel(o) === programLabel(p))
+    return { id: p.id, label: twin && p.complete_duration ? `${programLabel(p)} (${p.complete_duration})` : programLabel(p) }
   })
 
   function pickSession(id) {

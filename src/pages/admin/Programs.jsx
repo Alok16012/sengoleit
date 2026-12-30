@@ -59,7 +59,10 @@ export default function Programs() {
 
   async function handleDelete(id) {
     if (!confirm('Delete this program?')) return
-    await supabase.from('programs').delete().eq('id', id)
+    const { error } = await supabase.from('programs').delete().eq('id', id)
+    if (error) {
+      return alert('Could not delete:\n\n' + (/phd_parent_id/.test(error.message) ? 'Other schools were added from this Ph.D. Delete those rows first.' : error.message))
+    }
     setPicked(prev => { const n = new Set(prev); n.delete(id); return n })
     fetchData()
   }

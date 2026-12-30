@@ -4,6 +4,7 @@ import { supabase } from '../../lib/supabase'
 import Button from '../../components/ui/Button'
 import { fetchAllRows } from '../../utils/fetchAllRows'
 import { useAuth } from '../../context/AuthContext'
+import { programLabel } from '../../utils/programLabel'
 import { Plus, Search, X, Check, Trash2, Building2, GraduationCap, CheckCircle2, Clock, ChevronLeft, ChevronRight, ChevronDown } from 'lucide-react'
 
 const fmt = n => (n % 1 === 0 ? n.toLocaleString('en-IN') : n.toFixed(2))
@@ -110,7 +111,7 @@ export default function CenterCourses() {
     // All of them — past the 1000 a single select returns, or the courses with
     // the oldest fee structures cannot be allotted here at all.
     fetchAllRows(() => supabase.from('fee_structures')
-      .select('id, total_semesters, program_id, session_id, programs(program_name), academic_sessions(session_name), fee_items(label, category, amount)')
+      .select('id, total_semesters, program_id, session_id, programs(program_name, departments(name)), academic_sessions(session_name), fee_items(label, category, amount)')
       .order('created_at', { ascending: false })
       .order('id'))
       .then(({ data }) => setStructs(data || []))
@@ -393,7 +394,7 @@ export default function CenterCourses() {
   const allListTicked = listCenters.length > 0 && listCenters.every(c => bulkCenters.has(c.id))
   const toggleBulkCenter = id => setBulkCenters(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n })
   const toggleAllCenters = () => setBulkCenters(allListTicked ? new Set() : new Set(listCenters.map(c => c.id)))
-  const structLabel = st => `${st.programs?.program_name || 'Course'} — ${st.academic_sessions?.session_name || 'All Sessions'}`
+  const structLabel = st => `${programLabel(st.programs) || 'Course'} — ${st.academic_sessions?.session_name || 'All Sessions'}`
   const bulkStructs = structs
     .filter(st => !bulkQ.trim() || structLabel(st).toLowerCase().includes(bulkQ.trim().toLowerCase()))
     .sort((a, b) => structLabel(a).localeCompare(structLabel(b)))
@@ -567,7 +568,7 @@ export default function CenterCourses() {
                     <label key={st.id} className={`flex items-center gap-3 rounded-lg px-3 py-2 cursor-pointer ${bulkPicked.has(st.id) ? 'bg-[#933d18]/5' : 'hover:bg-gray-50'}`}>
                       <input type="checkbox" checked={bulkPicked.has(st.id)} className="w-4 h-4 accent-[#933d18]"
                         onChange={() => setBulkPicked(prev => { const n = new Set(prev); n.has(st.id) ? n.delete(st.id) : n.add(st.id); return n })} />
-                      <span className="text-sm text-gray-800">{st.programs?.program_name || 'Course'}</span>
+                      <span className="text-sm text-gray-800">{programLabel(st.programs) || 'Course'}</span>
                       <span className="text-xs text-gray-400 ml-auto whitespace-nowrap">{st.academic_sessions?.session_name || 'All Sessions'}</span>
                     </label>
                   ))}

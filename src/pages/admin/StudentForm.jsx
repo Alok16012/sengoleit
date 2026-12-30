@@ -14,6 +14,8 @@ import { courseLength } from '../../utils/courseDuration'
 import { resolveStudentDocUrls } from '../../utils/resolveStudentDocs'
 import { findFreeNumber, countIssued } from '../../utils/uniqueNumbers'
 import { isOfferable } from '../../utils/feeValidity'
+import { fetchAllRows } from '../../utils/fetchAllRows'
+import { programLabel } from '../../utils/programLabel'
 import { docUrls, signDocUrl, openDocUrl } from '../../utils/studentDocs'
 import { titleCaseInput } from '../../utils/titleCase'
 import { ENTRY_TYPES } from '../../utils/entryTypes'
@@ -850,10 +852,12 @@ export default function StudentForm({ viewOnly = false }) {
         // Embed program_id + session_id through the fee_structures FK in ONE
         // query. (A second .in('id', [...]) blew past the URL length limit once a
         // center had hundreds of allotted courses, so nothing came back.)
-        const { data: cc } = await supabase.from('center_courses')
+        // Paged: a center with every course in every session is past the 1000
+        // rows one select returns.
+        const { data: cc } = await fetchAllRows(() => supabase.from('center_courses')
           .select('fee_structures(program_id, session_id, valid_from, valid_to)')
           .eq('center_id', form.center_id)
-          .eq('status', 'approved')
+          .eq('status', 'approved').order('id'))
         if (!cancelled) {
           let rows = (cc || []).map(r => r.fee_structures).filter(Boolean)
           // A fee whose validity window has passed cannot be admitted into —
@@ -867,7 +871,7 @@ export default function StudentForm({ viewOnly = false }) {
         }
         return
       }
-      const { data } = await supabase.from('fee_structures').select('program_id')
+      const { data } = await fetchAllRows(() => supabase.from('fee_structures').select('program_id').order('id'))
       if (!cancelled) setFeeProgramIds(new Set((data || []).map(r => r.program_id).filter(Boolean)))
     }
     loadFeePrograms()
@@ -934,16 +938,33 @@ export default function StudentForm({ viewOnly = false }) {
     return hit?.id || ''
   }
 
+  const sameText = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase()
+  const isDoctorate = prog => (programmeTypes.find(t => t.id === prog?.programme_type_id)?.programme_type_name || '').toLowerCase().includes('doctorate')
+  // The Ph.D. list of Master Setup → Departments (name, subjects) for a department.
+  const schoolOf = deptId => {
+    const name = departments.find(d => d.id === deptId)?.name
+    return name ? phdDepts.find(d => sameText(d.name, name)) : undefined
+  }
+
   const handleProgramChange = (e) => {
     const prog = programs.find(p => p.id === e.target.value)
     // Default the Semester/Year to the program's entry point (Sem 1, or Sem 3 for
     // a lateral program) — this is what appears on the admission form.
+    // Ph.D.: the school chosen in Department is also the Stream and the
+    // "Department of" its letters print. Another course has neither.
+    const phd = isDoctorate(prog)
+    const school = phd ? schoolOf(prog.department_id)?.name || departments.find(d => d.id === prog.department_id)?.name || '' : ''
+    const subjects = phd ? schoolOf(prog.department_id)?.subjects || [] : []
     setForm(f => ({
       ...f,
+      department_id: f.department_id || prog?.department_id || '',
       programme_id: e.target.value,
       course_code: prog?.course_code || '',
       semester_year: prog ? entrySemLabel(prog) : '',
       mode_id: modeIdForProgram(prog) || f.mode_id,
+      ...(phd
+        ? { stream: school, department_of: school, specialization: !subjects.length || subjects.some(x => sameText(x, f.specialization)) ? f.specialization : '' }
+        : f.stream || f.department_of ? { stream: '', department_of: '', specialization: '' } : {}),
     }))
     // A Course Coupon is minted for ONE programme — changing the course
     // invalidates whatever was applied for the old one.
@@ -1011,45 +1032,22 @@ export default function StudentForm({ viewOnly = false }) {
 
   const selectedProgram = programs.find(p => p.id === form.programme_id)
   const progSemYear = selectedProgram?.semester_year
-  // PhD (Doctorate) programmes get an extra "Specialization" field on the
-  // admission form; nothing else uses it.
-  const isPhd = (programmeTypes.find(t => t.id === selectedProgram?.programme_type_id)?.programme_type_name || '')
-    .toLowerCase().includes('doctorate')
+  // PhD (Doctorate) programmes take a Subject beside the programme, kept as the
+  // student's Specialization.
+  const isPhd = isDoctorate(selectedProgram)
 
-  // Ph.D.: the department, then a subject of that department, from the list in
-  // Master Setup. Typed in where the list has nothing to offer. What is already
-  // on the student stays on offer even if the list no longer has it.
-  const sameText = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase()
-  const withOwn = (names, own) => (own && !names.some(n => sameText(n, own)) ? [own, ...names] : names).map(n => ({ id: n, label: n }))
-  const listed = (names, own) => names.find(n => sameText(n, own)) || own || ''
-  const phdSubjects = isPhd ? phdDepts.find(d => sameText(d.name, form.department_of))?.subjects || [] : []
-  const pickPhdDept = e => {
-    const name = e.target.value
-    const subjects = phdDepts.find(d => d.name === name)?.subjects || []
-    setForm(f => ({
-      ...f, department_of: name,
-      // A subject of another department does not carry over.
-      specialization: !subjects.length || isLocked('specialization') || subjects.some(x => sameText(x, f.specialization)) ? f.specialization : '',
-    }))
-  }
-  const departmentOfField = phdDepts.length ? (
-    <SearchSelect label="Department of" placeholder="Select Department"
-      value={listed(phdDepts.map(d => d.name), form.department_of)} onChange={pickPhdDept}
-      disabled={isReadOnly || isLocked('department_of')}
-      options={withOwn(phdDepts.map(d => d.name), form.department_of)} />
-  ) : (
-    <Input label="Department of" placeholder="e.g. Management, Zoology, Sanskrit"
-      value={form.department_of} onChange={set('department_of')}
-      readOnly={isReadOnly || isLocked('department_of')} />
-  )
-  const specializationField = phdSubjects.length ? (
-    <SearchSelect label="Specialization *" placeholder="Select Subject"
-      value={listed(phdSubjects, form.specialization)} onChange={set('specialization')}
+  // Ph.D.: a subject of the chosen school, from the list in Master Setup; typed
+  // in for a school that has none. What is already on the student stays on offer
+  // even if the list no longer has it.
+  const phdSubjects = isPhd ? schoolOf(form.department_id)?.subjects || [] : []
+  const ownSubject = form.specialization && !phdSubjects.some(x => sameText(x, form.specialization)) ? [form.specialization] : []
+  const subjectField = phdSubjects.length ? (
+    <SearchSelect label="Subject *" placeholder="Select Subject"
+      value={phdSubjects.find(x => sameText(x, form.specialization)) || form.specialization} onChange={set('specialization')}
       disabled={isReadOnly || isLocked('specialization')}
-      options={withOwn(phdSubjects, form.specialization)} />
+      options={[...ownSubject, ...phdSubjects].map(n => ({ id: n, label: n }))} />
   ) : (
-    <Input label={isPhd ? 'Specialization *' : 'Specialization'}
-      placeholder="e.g. Mathematics, Physical Science, Machine Learning"
+    <Input label="Subject *" placeholder="e.g. Mathematics, Zoology, Management"
       value={form.specialization} onChange={set('specialization')}
       readOnly={isReadOnly || isLocked('specialization')} />
   )
@@ -1320,8 +1318,7 @@ export default function StudentForm({ viewOnly = false }) {
         // checked here rather than on Basic Entry where it can't be filled yet.
         if (!form.mode_id) return 'This programme has no Mode set — check the programme’s Semester/Year'
         if (!form.semester_year) return 'Please select Semester / Year'
-        if (isPhd && !form.stream.trim()) return 'Stream is required for Ph.D'
-        if (isPhd && !form.specialization.trim()) return 'Specialization is required for Ph.D'
+        if (isPhd && !form.specialization.trim()) return 'Subject is required for Ph.D'
         return null
       case 2:
         if (!form.student_name.trim()) return 'Student Name is required'
@@ -1963,7 +1960,7 @@ export default function StudentForm({ viewOnly = false }) {
         {step === 1 && (
           <>
             <FormSection title="Program Information" icon={<BookOpen size={16} />}>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className={`grid grid-cols-1 gap-4 ${isPhd ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
                 <SearchSelect
                   label="Department *"
                   placeholder="Select Department"
@@ -1978,8 +1975,9 @@ export default function StudentForm({ viewOnly = false }) {
                   value={form.programme_id}
                   onChange={handleProgramChange}
                   disabled={isReadOnly || courseHeldByCoupon || isLocked('department_id')}
-                  options={filteredPrograms.map(p => ({ id: p.id, label: p.program_name }))}
+                  options={filteredPrograms.map(p => ({ id: p.id, label: form.department_id ? p.program_name : programLabel(p, departments.find(d => d.id === p.department_id)?.name) }))}
                 />
+                {isPhd && subjectField}
               </div>
               {courseHeldByCoupon && (
                 <p className="text-xs text-amber-700 -mt-2">
@@ -2018,23 +2016,20 @@ export default function StudentForm({ viewOnly = false }) {
                   placeholder={selectedProgram ? 'Not set for this programme' : 'From the programme'} readOnly
                   className="bg-gray-50 text-gray-700 font-medium cursor-not-allowed" />
               </div>
-              {/* Specialization is open to every programme (optional outside
-                  Ph.D — validateStep only enforces it for Ph.D, where it is
-                  required along with the Ph.D-only Stream). */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {isPhd && (
-                  <Input label="Stream (Ph.D) *" placeholder="e.g. Science, Commerce, Arts"
-                    value={form.stream} onChange={set('stream')}
-                    readOnly={isReadOnly || isLocked('stream')} />
-                )}
-                {isPhd ? departmentOfField : specializationField}
-              </div>
+              {/* Optional, for every programme but Ph.D, whose Subject is beside
+                  the programme above. */}
+              {!isPhd && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <Input label="Specialization" placeholder="e.g. Mathematics, Physical Science, Machine Learning"
+                    value={form.specialization} onChange={set('specialization')}
+                    readOnly={isReadOnly || isLocked('specialization')} />
+                </div>
+              )}
               {/* Only the Application Number is issued at the admission step.
                   Enrollment No (and Registration No) are assigned later by the
                   Account Dept after account verification, so they are not shown
                   on the admission form. */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {isPhd && specializationField}
                 <Input
                   label="Application Number"
                   placeholder={isAdmin ? '' : '—'}

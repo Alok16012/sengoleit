@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import RowActions from './ui/RowActions'
 import { isPhdStudent } from '../utils/isPhdStudent'
+import { programLabel } from '../utils/programLabel'
 
 // Research Dept → Fee Entry. The Ph.D fee a centre pays the university, set
 // here instead of Fee Management × Center Sharing %. Per programme, for every
@@ -16,7 +17,7 @@ export default function ResearchFeeEntry({ sessions, minFee, canEdit }) {
   const [saving, setSaving] = useState(null)  // the programme being written
 
   useEffect(() => {
-    supabase.from('programs').select('id, program_name, programme_types(programme_type_name)').order('program_name')
+    supabase.from('programs').select('id, program_name, departments(name), programme_types(programme_type_name)').order('program_name')
       .then(({ data }) => setPrograms((data || []).filter(p => isPhdStudent({ programs: p }))))
     supabase.from('research_fees').select('id, program_id, session_id, fee').then(({ data, error }) => {
       setMissing(!!error)
@@ -30,9 +31,9 @@ export default function ResearchFeeEntry({ sessions, minFee, canEdit }) {
 
   async function save(p) {
     const fee = Math.round(Number(edit.value))
-    if (String(edit.value).trim() === '' || !Number.isFinite(fee) || fee < 0) return alert(`Enter a valid fee for ${p.program_name}.`)
+    if (String(edit.value).trim() === '' || !Number.isFinite(fee) || fee < 0) return alert(`Enter a valid fee for ${programLabel(p)}.`)
     if (fee < minFee) {
-      return alert(`${p.program_name}: ₹${fee.toLocaleString('en-IN')} is less than ₹${minFee.toLocaleString('en-IN')} — the highest amount in Payment Condition, which every document needs paid.\n\nSet a fee of at least ₹${minFee.toLocaleString('en-IN')}.`)
+      return alert(`${programLabel(p)}: ₹${fee.toLocaleString('en-IN')} is less than ₹${minFee.toLocaleString('en-IN')} — the highest amount in Payment Condition, which every document needs paid.\n\nSet a fee of at least ₹${minFee.toLocaleString('en-IN')}.`)
     }
     const row = { id: keyOf(p.id, sessionId), program_id: p.id, session_id: sessionId === 'all' ? null : sessionId, fee, updated_at: new Date().toISOString() }
     setSaving(p.id)
@@ -44,7 +45,7 @@ export default function ResearchFeeEntry({ sessions, minFee, canEdit }) {
   }
   async function remove(p) {
     const r = stored(p.id, sessionId), fb = sessionId !== 'all' && fallback(p.id)
-    if (!confirm(`Delete the fee of ${p.program_name} (₹${Math.round(Number(r.fee)).toLocaleString('en-IN')})?\n\n${fb ? `The all-sessions fee, ₹${Math.round(Number(fb.fee)).toLocaleString('en-IN')}, will apply instead.` : 'The fee will then come from Fee Management.'}`)) return
+    if (!confirm(`Delete the fee of ${programLabel(p)} (₹${Math.round(Number(r.fee)).toLocaleString('en-IN')})?\n\n${fb ? `The all-sessions fee, ₹${Math.round(Number(fb.fee)).toLocaleString('en-IN')}, will apply instead.` : 'The fee will then come from Fee Management.'}`)) return
     setSaving(p.id)
     const { error } = await supabase.from('research_fees').delete().eq('id', r.id)
     setSaving(null)
@@ -95,11 +96,11 @@ export default function ResearchFeeEntry({ sessions, minFee, canEdit }) {
             const low = editing && String(edit.value).trim() !== '' && Number(edit.value) < minFee
             return (
               <tr key={p.id} className="border-t border-gray-100">
-                <td className="py-2.5 pr-3 font-semibold text-gray-800">{p.program_name}</td>
+                <td className="py-2.5 pr-3 font-semibold text-gray-800">{programLabel(p)}</td>
                 <td className="py-2 pr-3">
                   {editing ? (
                     <>
-                      <input type="number" min={minFee} autoFocus value={edit.value} aria-label={`Fee for ${p.program_name}`}
+                      <input type="number" min={minFee} autoFocus value={edit.value} aria-label={`Fee for ${programLabel(p)}`}
                         onChange={e => setEdit({ id: p.id, value: e.target.value })} onKeyDown={e => e.key === 'Enter' && save(p)}
                         className={`w-full px-2.5 py-1.5 border rounded-lg text-sm focus:outline-none focus:border-[#933d18] ${low ? 'border-red-300 bg-red-50' : 'border-gray-200'}`} />
                       {low && <p className="text-[10px] text-red-600 mt-0.5">At least ₹{minFee.toLocaleString('en-IN')}</p>}

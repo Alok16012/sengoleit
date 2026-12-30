@@ -16,7 +16,7 @@ const TABS = [
   { key: 'study_modes', label: 'Mode', table: 'study_modes', nameField: 'mode_name', addLabel: 'Add Mode' },
   { key: 'modes_of_study', label: 'Mode of Study', table: 'modes_of_study', nameField: 'mode_name', addLabel: 'Add Mode of Study' },
   // The Ph.D. departments, each with its subjects — what the Ph.D. entry form
-  // offers in "Department of" and "Specialization" (add_phd_departments.sql).
+  // offers under Subject (add_phd_departments.sql).
   { key: 'phd', label: 'Ph.D.', table: 'phd_departments', nameField: 'name', addLabel: 'Add Department', one: 'Ph.D. Department', many: 'Ph.D. departments', hasSubjects: true },
 ]
 const oneOf = t => t.one || t.label.slice(0, -1)

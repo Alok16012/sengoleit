@@ -34,6 +34,7 @@ import CourierDocsModal from '../../components/CourierDocsModal'
 import StudentDocsModal from '../../components/StudentDocsModal'
 import ActionMenu from '../../components/ui/ActionMenu'
 import { useAuth } from '../../context/AuthContext'
+import { programLabel } from '../../utils/programLabel'
 
 // RR = re-registration, split into the RR_TABS below.
 // Course Complete = every semester's result declared and passed.
@@ -317,7 +318,7 @@ export default function Students() {
       const [sc, ct, pr, se] = await Promise.all([
         supabase.from('centers').select('id, center_name, center_code').eq('center_type', 'super_center').order('center_name'),
         supabase.from('centers').select('id, center_name, center_code, super_center_id').eq('center_type', 'center').order('center_name'),
-        supabase.from('programs').select('id, program_name').order('program_name'),
+        supabase.from('programs').select('id, program_name, departments(name)').order('program_name'),
         supabase.from('academic_sessions').select('id, session_name').order('start_date', { ascending: true, nullsFirst: false }).order('session_name'),
       ])
       setSuperCenters(sc.data || [])
@@ -779,7 +780,7 @@ export default function Students() {
     // These lines named programs / sessions / centers, which do not exist here,
     // so choosing any of those filters made Export PDF throw on click and do
     // nothing — Excel kept working only because it never builds this header.
-    if (programFilter !== 'all') m.push(`Program: ${programList.find(p => p.id === programFilter)?.program_name || ''}`)
+    if (programFilter !== 'all') m.push(`Program: ${programLabel(programList.find(p => p.id === programFilter))}`)
     if (sessionFilter !== 'all') m.push(`Session: ${sessionList.find(s => s.id === sessionFilter)?.session_name || ''}`)
     if (centerFilter !== 'all') m.push(`Center: ${centerList.find(c => c.id === centerFilter)?.center_name || ''}`)
     return m
@@ -897,7 +898,7 @@ export default function Students() {
           >
             <option value="all">All Programs</option>
             {programList.map(p => (
-              <option key={p.id} value={p.id}>{p.program_name}</option>
+              <option key={p.id} value={p.id}>{programLabel(p)}</option>
             ))}
           </select>
         </div>

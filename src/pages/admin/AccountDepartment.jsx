@@ -18,6 +18,7 @@ import { isPhdStudent } from '../../utils/isPhdStudent'
 import { admitCardsForMany } from '../../utils/semesterAdmitCards'
 import ReRegistrationModal from '../../components/ReRegistrationModal'
 import { recordFeeDeduction, fetchFeeLedger, LEDGER_KIND_LABEL } from '../../utils/feeLedger'
+import { isPhdProgram } from '../../utils/generateStudentCards'
 import OtherCertificates from './OtherCertificates'
 import AllPayments from './AllPayments'
 
@@ -857,7 +858,9 @@ export default function AccountDepartment() {
       .select('*', { count: 'exact', head: true })
       .not('enrollment_no', 'is', null)
       .neq('enrollment_no', '')
-    if (student.programme_id) q = q.eq('programme_id', student.programme_id)
+    // The Ph.D. is a program per school, all on one Enrollment Code: one sequence.
+    if (isPhdProgram(student.programs?.program_name)) q = q.like('enrollment_no', `${prefix}%`)
+    else if (student.programme_id) q = q.eq('programme_id', student.programme_id)
     if (student.session_id)   q = q.eq('session_id', student.session_id)
     const { count } = await q
 

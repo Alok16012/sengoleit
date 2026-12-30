@@ -6,6 +6,7 @@ import { Table, Thead, Tbody, Th, Td, Tr } from '../../components/ui/Table'
 import { BookOpenCheck, Upload, Trash2, Download, Search } from 'lucide-react'
 import { formatDate } from '../../utils/formatDate'
 import { useAuth } from '../../context/AuthContext'
+import { programLabel } from '../../utils/programLabel'
 
 // Admin e-book library — upload a PDF, pick which programme (and optionally
 // which session) it belongs to, and students of that programme see it on
@@ -32,8 +33,8 @@ export default function EBooks() {
   async function load() {
     setLoading(true)
     const [eb, pr, se] = await Promise.all([
-      supabase.from('ebooks').select('*, programs(program_name), academic_sessions(session_name)').order('created_at', { ascending: false }),
-      supabase.from('programs').select('id, program_name').order('program_name'),
+      supabase.from('ebooks').select('*, programs(program_name, departments(name)), academic_sessions(session_name)').order('created_at', { ascending: false }),
+      supabase.from('programs').select('id, program_name, departments(name)').order('program_name'),
       supabase.from('academic_sessions').select('id, session_name, status').order('start_date', { ascending: true, nullsFirst: false }).order('session_name'),
     ])
     if (eb.error) setNeedsSql(true)
@@ -109,7 +110,7 @@ export default function EBooks() {
             <label className="block text-[11px] font-semibold text-gray-500 mb-1">Programme</label>
             <select value={programId} onChange={e => setProgramId(e.target.value)} className={`${inputCls} bg-white w-56`}>
               <option value="">All Programmes</option>
-              {programs.map(p => <option key={p.id} value={p.id}>{p.program_name}</option>)}
+              {programs.map(p => <option key={p.id} value={p.id}>{programLabel(p)}</option>)}
             </select>
           </div>
           <div>
@@ -160,7 +161,7 @@ export default function EBooks() {
                 <div className="font-semibold text-gray-900">{r.title}</div>
                 {r.description && <div className="text-xs text-gray-400">{r.description}</div>}
               </Td>
-              <Td className="text-sm">{r.programs?.program_name || <span className="text-gray-400 italic">All programmes</span>}</Td>
+              <Td className="text-sm">{programLabel(r.programs) || <span className="text-gray-400 italic">All programmes</span>}</Td>
               <Td className="text-sm">{r.academic_sessions?.session_name || <span className="text-gray-400 italic">All sessions</span>}</Td>
               <Td className="text-xs text-gray-500">{formatDate(r.created_at)}</Td>
               <Td>

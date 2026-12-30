@@ -16,6 +16,7 @@ import { useAuth } from '../../context/AuthContext'
 import { fetchCouponUsers, fetchCodeCenters, couponKey, codeCenter } from '../../utils/couponUsers'
 import CodeCenter from '../../components/CodeCenter'
 import { previewLateCoupon, applyLateCoupon } from '../../utils/applyLateCoupon'
+import { programLabel } from '../../utils/programLabel'
 
 function StatCard({ label, value, color = 'gray' }) {
   const colors = {
@@ -243,7 +244,7 @@ export default function CouponManagement() {
       codes: data || [],
       amount, qty,
       centerName: center?.center_name || '',
-      programName: program?.program_name || '',
+      programName: programLabel(program),
     })
     await fetchData()
   }
@@ -305,7 +306,7 @@ export default function CouponManagement() {
     if (ctrs.error) console.error('centers fetch failed:', ctrs.error)
     setCenters(ctrs.data || [])
 
-    const progs = await supabase.from('programs').select('id, program_name').order('program_name')
+    const progs = await supabase.from('programs').select('id, program_name, departments(name)').order('program_name')
     if (progs.error) console.error('programs fetch failed:', progs.error)
     setPrograms(progs.data || [])
     setLoading(false)
@@ -404,7 +405,7 @@ export default function CouponManagement() {
 
   // Program name lookup — built from the separately-fetched programs list
   // rather than relying on a join succeeding on the coupons query.
-  const programNameById = Object.fromEntries(programs.map(p => [p.id, p.program_name]))
+  const programNameById = Object.fromEntries(programs.map(p => [p.id, programLabel(p)]))
 
   // The type panel (Approval Code / Discounted Coupon / Course Coupon) — codes of one type with a status tab.
   const panelCoupons = directType ? coupons.filter(c => c.coupon_type === directType && scopeMatch(c)) : []
@@ -1212,7 +1213,7 @@ export default function CouponManagement() {
                       <select value={courseGenProgram} onChange={e => setCourseGenProgram(e.target.value)}
                         className="mt-1 w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-[#933d18] focus:ring-2 focus:ring-[#933d18]/10 bg-white">
                         <option value="">Select a course…</option>
-                        {programs.map(p => <option key={p.id} value={p.id}>{p.program_name}</option>)}
+                        {programs.map(p => <option key={p.id} value={p.id}>{programLabel(p)}</option>)}
                       </select>
                     </div>
                     <div className="grid grid-cols-2 gap-3">

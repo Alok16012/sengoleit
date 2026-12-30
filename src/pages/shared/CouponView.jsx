@@ -12,6 +12,7 @@ import DateRange from '../../components/ui/DateRange'
 import ExportButtons from '../../components/ExportButtons'
 import { certLabel } from '../../utils/certificates'
 import { inDateRange, dateRangeText } from '../../utils/dateRange'
+import { programLabel } from '../../utils/programLabel'
 
 // Toggle the Email ID step on the Activate Approval Code modal.
 // Hidden for now — flip to true later to bring the email field back.
@@ -56,8 +57,8 @@ export default function CouponView({ type = 'wallet' }) {
         }
         ;(type === 'approval' ? fetchCodeCenters(data.id) : type === 'other' ? fetchDocumentCouponUsers() : fetchCouponUsers(data.id)).then(setUsedBy)
         if (type === 'course') {
-          supabase.from('programs').select('id, program_name')
-            .then(({ data: pr }) => setProgramNames(Object.fromEntries((pr || []).map(p => [p.id, p.program_name]))))
+          supabase.from('programs').select('id, program_name, departments(name)')
+            .then(({ data: pr }) => setProgramNames(Object.fromEntries((pr || []).map(p => [p.id, programLabel(p)]))))
         }
         // Order by created_at if it exists, otherwise fall back to an
         // unordered fetch so a missing column doesn't blank the list.
